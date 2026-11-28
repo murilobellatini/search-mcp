@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_DIR="${APP_DIR:-/opt/pisearch-mcp}"
+APP_DIR="${APP_DIR:-/opt/search-mcp}"
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 echo "==> Checking Node.js >= 22..."
@@ -33,14 +33,14 @@ EOF
 fi
 
 echo "==> Installing systemd unit..."
-sudo sed "s|User=pi|User=$(whoami)|g" "${APP_DIR}/deploy/pi/systemd/search-router-mcp.service" \
-  | sudo tee /etc/systemd/system/search-router-mcp.service >/dev/null
+sudo sed "s|User=mcp|User=$(whoami)|g" "${APP_DIR}/deploy/self-host/systemd/search-mcp.service" \
+  | sudo tee /etc/systemd/system/search-mcp.service >/dev/null
 
 sudo systemctl daemon-reload
-sudo systemctl enable --now search-router-mcp.service
+sudo systemctl enable --now search-mcp.service
 
 echo "==> Done! Endpoints:"
-echo "    Search API : http://$(hostname -I | awk '{print $1}'):8000/search?q=Alan+Turing"
-echo "    MCP HTTP   : http://$(hostname -I | awk '{print $1}'):8000/mcp"
-echo "    MCP SSE    : http://$(hostname -I | awk '{print $1}'):8000/sse"
-echo "    Web UI     : http://$(hostname -I | awk '{print $1}'):8000/"
+echo "    Search API : http://localhost:8000/search?q=Alan+Turing"
+echo "    MCP HTTP   : http://localhost:8000/mcp"
+echo "    MCP SSE    : http://localhost:8000/sse"
+echo "    Web UI     : http://localhost:8000/"

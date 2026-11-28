@@ -1,16 +1,16 @@
 [Unit]
-Description=PiSearch MCP Host & Knowledge Search Router
+Description=Search MCP — Zero-Key Knowledge Search Router
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=pi
-WorkingDirectory=/opt/pisearch-mcp
-EnvironmentFile=/opt/pisearch-mcp/.env
+User=mcp
+WorkingDirectory=/opt/search-mcp
+EnvironmentFile=/opt/search-mcp/.env
 Environment=NODE_ENV=production
 Environment=PORT=8000
-ExecStart=/usr/bin/node /opt/pisearch-mcp/server.ts
+ExecStart=/usr/bin/node /opt/search-mcp/server.ts
 Restart=always
 RestartSec=5
 

@@ -1,10 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="14" fill="#0F172A"/>
-  <circle cx="32" cy="32" r="19" stroke="#334155" stroke-width="2" stroke-dasharray="4 4"/>
-  <circle cx="32" cy="13" r="4" fill="#38BDF8"/>
-  <circle cx="48.5" cy="41.5" r="4" fill="#38BDF8"/>
-  <circle cx="15.5" cy="41.5" r="4" fill="#38BDF8"/>
-  <path d="M32 17V25M45 39.5L38.5 35.8M19 39.5L25.5 35.8" stroke="#60A5FA" stroke-width="2.2" stroke-linecap="round"/>
-  <circle cx="32" cy="32" r="8.5" fill="#2563EB" stroke="#EFF6FF" stroke-width="2.2"/>
-  <path d="M37.5 37.5L43 43" stroke="#EFF6FF" stroke-width="2.8" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="bgGrad" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </linearGradient>
+    <linearGradient id="coreGrad" x1="20" y1="20" x2="44" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="55%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bgGrad)" stroke="#1E293B" stroke-width="2"/>
+  <circle cx="32" cy="32" r="21" stroke="#1E293B" stroke-width="1.5"/>
+  <path d="M32 11A21 21 0 0 1 53 32" stroke="#38BDF8" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M53 32A21 21 0 0 1 32 53" stroke="#A78BFA" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M32 53A21 21 0 0 1 11 32" stroke="#FBBF24" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M11 32A21 21 0 0 1 32 11" stroke="#34D399" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="32" cy="11" r="2.8" fill="#38BDF8"/>
+  <circle cx="53" cy="32" r="2.8" fill="#A78BFA"/>
+  <circle cx="32" cy="53" r="2.8" fill="#FBBF24"/>
+  <circle cx="11" cy="32" r="2.8" fill="#34D399"/>
+  <circle cx="30" cy="30" r="10.5" fill="url(#coreGrad)" stroke="#E0F2FE" stroke-width="2"/>
+  <path d="M37.5 37.5L44.5 44.5" stroke="#E0F2FE" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="27.5" cy="27.5" r="2.2" fill="#FFFFFF" fill-opacity="0.85"/>
 </svg>

@@ -19,6 +19,7 @@ RUN npm install --omit=dev --ignore-scripts
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/server.ts ./server.ts
 COPY --from=builder /app/src ./src
+COPY --from=builder /app/public ./public
 COPY --from=builder /app/deploy ./deploy
 COPY --from=builder /app/README.md ./README.md
 COPY --from=builder /app/.env.example ./.env.example

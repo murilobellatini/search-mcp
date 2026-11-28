@@ -1,4 +1,4 @@
-# PiSearch MCP Host
+# Search MCP
 
 > Open-source search router and Model Context Protocol (MCP) server over free public knowledge APIs.
 

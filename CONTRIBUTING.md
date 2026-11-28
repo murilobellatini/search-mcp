@@ -1,6 +1,6 @@
-# Contributing to PiSearch MCP Host
+# Contributing to Search MCP
 
-Contributions that add free, open-knowledge adapters, improve routing accuracy, or harden Raspberry Pi deployment are welcome.
+Contributions that add free, open-knowledge adapters, improve routing accuracy, or enhance deployment compatibility are welcome.
 
 ## Adding a New Knowledge Adapter
 
@@ -14,6 +14,6 @@ Contributions that add free, open-knowledge adapters, improve routing accuracy, 
 
 ## Guidelines
 
-- Keep APIs key-free whenever possible (open public endpoints or self-hosted Pi services).
+- Keep APIs key-free whenever possible (open public endpoints or self-hosted search engines).
 - Respect upstream rate limits and attribution licenses.
 - Maintain compatibility with Node 22 native TypeScript execution (`node server.ts`, erasable TypeScript syntax with `.ts` import extensions).

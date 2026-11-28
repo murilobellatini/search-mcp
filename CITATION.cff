@@ -1,11 +1,11 @@
 cff-version: 1.2.0
-message: "If you use PiSearch MCP Host in research, tooling, or open-knowledge workflows, please cite it using this metadata."
-title: "PiSearch MCP Host: Free Knowledge Search Router & MCP Server"
+message: "If you use Search MCP in research, tooling, or open-knowledge workflows, please cite it using this metadata."
+title: "Search MCP: Free Knowledge Search Router & MCP Server"
 version: 1.0.0
 date-released: 2026-11-28
 license: MIT
 authors:
-  - family-names: Bell
+  - family-names: Bellatini
     given-names: Murilo
 keywords:
   - model-context-protocol
@@ -14,4 +14,4 @@ keywords:
   - wikipedia
   - wikidata
   - searxng
-  - raspberry-pi
+  - mcp-server

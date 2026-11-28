@@ -1,7 +1,7 @@
 use_default_settings: true
 
 general:
-  instance_name: "PiSearch SearXNG"
+  instance_name: "Search MCP SearXNG"
 
 search:
   safe_search: 0
@@ -12,7 +12,7 @@ search:
     - json
 
 server:
-  secret_key: "change-me-on-your-raspberry-pi-before-exposing"
+  secret_key: "change-me-before-exposing-externally"
   limiter: false
   image_proxy: false
 

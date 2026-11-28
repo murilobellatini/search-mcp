@@ -891,7 +891,7 @@ export function getAdapterDescriptors(): AdapterDescriptor[] {
       category: 'web',
       endpointTemplate: searxngUrl
         ? `${searxngUrl}/search?q={q}&format=json`
-        : 'http://<pi-host>:8080/search?q={q}&format=json (set SEARXNG_URL)',
+        : 'http://localhost:8080/search?q={q}&format=json (set SEARXNG_URL)',
       requiresUserAgent: false,
       licenseNote: 'Requires json enabled under search.formats in settings.yml',
       configured: Boolean(searxngUrl),
@@ -901,7 +901,7 @@ export function getAdapterDescriptors(): AdapterDescriptor[] {
 }
 
 export async function probeAllAdapters(): Promise<SourceExecutionStat[]> {
-  const { stats } = await executeSources('Raspberry Pi', [
+  const { stats } = await executeSources('Model Context Protocol', [
     'wikipedia',
     'wikidata',
     'hackernews',

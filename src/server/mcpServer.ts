@@ -37,7 +37,7 @@ It routes the query to free sources and returns normalized JSON:
 export function createSearchRouterMcpServer(): McpServer {
   const server = new McpServer(
     {
-      name: 'pisearch-mcp-host',
+      name: 'search-mcp',
       version: '1.0.0',
     },
     {

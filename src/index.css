@@ -1,21 +1,54 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+:root {
+  --canvas-bg: #f8fafc;
+  --surface-bg: #ffffff;
+  --surface-muted-bg: #f8fafc;
+  --surface-border: #e2e8f0;
+  --surface-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --text-main: #0f172a;
+  --text-muted: #475569;
+}
+
+.dark {
+  --canvas-bg: #070b14;
+  --surface-bg: #0f172a;
+  --surface-muted-bg: #1e293b;
+  --surface-border: #1e293b;
+  --surface-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --text-main: #f8fafc;
+  --text-muted: #94a3b8;
+}
+
 @layer base {
   body {
     font-family: var(--font-sans);
-    background-color: #f8fafc;
-    color: #0f172a;
+    background-color: var(--canvas-bg);
+    color: var(--text-main);
+    transition: background-color 180ms ease, color 180ms ease;
   }
 
   code, pre, .font-mono {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
+}
+
+.theme-surface {
+  background-color: var(--surface-bg);
+  border-color: var(--surface-border);
+  box-shadow: var(--surface-shadow);
+}
+
+.theme-surface-muted {
+  background-color: var(--surface-muted-bg);
+  border-color: var(--surface-border);
 }
 
 .tabular-nums {

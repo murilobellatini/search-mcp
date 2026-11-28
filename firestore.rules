@@ -1,0 +1,183 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core identity & sanitization helpers
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedSignedIn() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwnerEmail() {
+      return isVerifiedSignedIn() && request.auth.token.email == 'murilobell@gmail.com';
+    }
+
+    function isProjectOwnerAdmin() {
+      return isVerifiedOwnerEmail();
+    }
+
+    // Validation blueprint: UserProfile
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+        'uid',
+        'email',
+        'displayName',
+        'searchCount',
+        'dailyCount',
+        'lastDay',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid',
+        'email',
+        'displayName',
+        'searchCount',
+        'dailyCount',
+        'lastDay',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.uid is string &&
+      data.uid.size() >= 1 &&
+      data.uid.size() <= 128 &&
+      data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.uid == userId &&
+      data.uid == request.auth.uid &&
+      data.email is string &&
+      data.email.size() >= 3 &&
+      data.email.size() <= 254 &&
+      data.email == request.auth.token.email &&
+      data.displayName is string &&
+      data.displayName.size() >= 1 &&
+      data.displayName.size() <= 120 &&
+      data.searchCount is int &&
+      data.searchCount >= 0 &&
+      data.searchCount <= 100000000 &&
+      data.dailyCount is int &&
+      data.dailyCount >= 0 &&
+      data.dailyCount <= 1000000 &&
+      data.lastDay is string &&
+      data.lastDay.size() == 10 &&
+      data.lastDay.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: UsageLog
+    function isValidUsageLog(data) {
+      return data.keys().hasAll([
+        'uid',
+        'queryPreview',
+        'routeType',
+        'resultCount',
+        'latencyMs',
+        'cacheHit',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid',
+        'queryPreview',
+        'routeType',
+        'resultCount',
+        'latencyMs',
+        'cacheHit',
+        'createdAt'
+      ]) &&
+      data.uid is string &&
+      data.uid.size() >= 1 &&
+      data.uid.size() <= 128 &&
+      data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.uid == request.auth.uid &&
+      data.queryPreview is string &&
+      data.queryPreview.size() >= 1 &&
+      data.queryPreview.size() <= 120 &&
+      data.routeType is string &&
+      data.routeType in ['auto', 'wiki', 'data', 'news', 'web'] &&
+      data.resultCount is int &&
+      data.resultCount >= 0 &&
+      data.resultCount <= 100 &&
+      data.latencyMs is int &&
+      data.latencyMs >= 0 &&
+      data.latencyMs <= 60000 &&
+      data.cacheHit is bool &&
+      data.createdAt is timestamp &&
+      data.createdAt == request.time;
+    }
+
+    // Private per-user usage profile (PII-isolated: email readable only by document owner or verified project owner)
+    match /userProfiles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isProjectOwnerAdmin());
+      allow list: if isVerifiedOwnerEmail();
+
+      allow create: if isVerifiedSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedSignedIn() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'searchCount',
+          'dailyCount',
+          'lastDay',
+          'updatedAt'
+        ]) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().searchCount >= existing().searchCount &&
+        (
+          incoming().lastDay != existing().lastDay ||
+          incoming().dailyCount >= existing().dailyCount
+        );
+
+      allow delete: if false;
+    }
+
+    // Append-only per-user search usage logs
+    match /usageLogs/{logId} {
+      allow get: if isVerifiedSignedIn() &&
+        isValidId(logId) &&
+        (existing().uid == request.auth.uid || isProjectOwnerAdmin());
+
+      allow list: if isVerifiedSignedIn() &&
+        (resource.data.uid == request.auth.uid || isVerifiedOwnerEmail());
+
+      allow create: if isVerifiedSignedIn() &&
+        isValidId(logId) &&
+        isValidUsageLog(incoming());
+
+      allow update, delete: if false;
+    }
+  }
+}

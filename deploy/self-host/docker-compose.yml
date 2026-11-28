@@ -1,9 +1,9 @@
 services:
-  pisearch-mcp:
+  search-mcp:
     build:
       context: ../..
-      dockerfile: deploy/pi/Dockerfile
-    container_name: pisearch-mcp
+      dockerfile: deploy/self-host/Dockerfile
+    container_name: search-mcp
     restart: unless-stopped
     ports:
       - "${PORT:-8000}:8000"
@@ -11,7 +11,7 @@ services:
       NODE_ENV: production
       PORT: "8000"
       SEARXNG_URL: "http://searxng:8080"
-      WIKIMEDIA_CONTACT_EMAIL: "${WIKIMEDIA_CONTACT_EMAIL:-pi-mcp@localhost}"
+      WIKIMEDIA_CONTACT_EMAIL: "${WIKIMEDIA_CONTACT_EMAIL:-you@example.com}"
       CACHE_TTL_MINUTES: "${CACHE_TTL_MINUTES:-10}"
       MCP_AUTH_TOKEN: "${MCP_AUTH_TOKEN:-}"
     depends_on:
@@ -19,7 +19,7 @@ services:
 
   searxng:
     image: searxng/searxng:latest
-    container_name: pisearch-searxng
+    container_name: search-mcp-searxng
     restart: unless-stopped
     ports:
       - "8080:8080"

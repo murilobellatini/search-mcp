@@ -2,10 +2,10 @@ export function buildOpenApiSpec(serverOrigin: string) {
   return {
     openapi: '3.1.0',
     info: {
-      title: 'PiSearch MCP & Knowledge Search Router API',
+      title: 'Search MCP — Knowledge Search Router API',
       version: '1.0.0',
       description:
-        'Local search router wrapper over free knowledge APIs (Wikipedia, Wikidata, Tagesschau, GDELT, Hacker News, and self-hosted SearXNG) paired with a Model Context Protocol (MCP) host.',
+        'Open-source search router over free knowledge APIs (Wikipedia, Wikidata, Tagesschau, GDELT, Hacker News, and optional SearXNG) paired with a Model Context Protocol (MCP) server.',
     },
     servers: [
       {
@@ -14,7 +14,7 @@ export function buildOpenApiSpec(serverOrigin: string) {
       },
       {
         url: 'http://localhost:8000',
-        description: 'Default Raspberry Pi host',
+        description: 'Self-hosted default (Docker / VPS / Local)',
       },
     ],
     tags: [
@@ -23,7 +23,7 @@ export function buildOpenApiSpec(serverOrigin: string) {
         description: 'Normalized knowledge routing across free APIs with 5s timeouts and TTL caching.',
       },
       {
-        name: 'MCP Host',
+        name: 'MCP',
         description: 'Model Context Protocol endpoints for AI assistants (Streamable HTTP & legacy SSE).',
       },
       {
@@ -165,7 +165,7 @@ export function buildOpenApiSpec(serverOrigin: string) {
       },
       '/mcp': {
         post: {
-          tags: ['MCP Host'],
+          tags: ['MCP'],
           summary: 'MCP Streamable HTTP JSON-RPC endpoint',
           description:
             'Accepts Model Context Protocol JSON-RPC 2.0 requests (`initialize`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`). Include `Authorization: Bearer <MCP_AUTH_TOKEN>` if configured.',
@@ -195,7 +195,7 @@ export function buildOpenApiSpec(serverOrigin: string) {
       },
       '/sse': {
         get: {
-          tags: ['MCP Host'],
+          tags: ['MCP'],
           summary: 'Legacy MCP SSE stream',
           description:
             'Establishes a Server-Sent Events stream for older MCP clients and directs POST messages to `/messages?sessionId=...`.',
@@ -284,7 +284,7 @@ export function buildOpenApiSpec(serverOrigin: string) {
         get: {
           tags: ['Operations'],
           summary: 'Service healthcheck',
-          description: 'Used by Docker HEALTHCHECK and Raspberry Pi uptime monitors.',
+          description: 'Used by Docker HEALTHCHECK and uptime monitors.',
           responses: {
             '200': {
               description: 'Service status and uptime in seconds',
@@ -294,6 +294,15 @@ export function buildOpenApiSpec(serverOrigin: string) {
       },
     },
     components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'Token',
+          description:
+            'Optional Bearer token (`MCP_AUTH_TOKEN` or owner-generated `smcp_...` client token) required when authentication is enabled.',
+        },
+      },
       schemas: {
         SearchResultItem: {
           type: 'object',

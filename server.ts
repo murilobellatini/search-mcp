@@ -1,10 +1,24 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import 'dotenv/config';
-import express, { type NextFunction, type Request, type Response } from 'express';
+import express, { type Request } from 'express';
+import {
+  claimInitialAccessPassword,
+  createRateLimiter,
+  extractBearerToken,
+  getAuthStatusSnapshot,
+  issueSessionToken,
+  mintClientBearerToken,
+  requireOwnerAccess,
+  requireSessionIfProtected,
+  resolveCallerIdentity,
+  revokeAllMintedClientTokens,
+  revokeSessionToken,
+  verifyAccessPassword,
+  verifyMcpAccess,
+} from './src/server/authAndRateLimit.ts';
 import { createSearchRouterMcpServer } from './src/server/mcpServer.ts';
 import { buildOpenApiSpec } from './src/server/openapiSpec.ts';
 import { getRepoFilesSnapshot } from './src/server/repoExport.ts';
@@ -22,39 +36,10 @@ const VALID_ROUTE_TYPES = new Set<SearchRouteType>(['auto', 'wiki', 'data', 'new
 const PORT = Number(process.env.PORT || 3000);
 const STARTED_AT = Date.now();
 
-function verifyOptionalMcpBearer(req: Request, res: Response, next: NextFunction): void {
-  const configuredToken = process.env.MCP_AUTH_TOKEN?.trim();
-  if (!configuredToken) {
-    next();
-    return;
-  }
-
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({
-      jsonrpc: '2.0',
-      error: { code: -32001, message: 'Unauthorized: Bearer token required' },
-      id: null,
-    });
-    return;
-  }
-
-  const presented = authHeader.slice('Bearer '.length).trim();
-  const a = Buffer.from(presented, 'utf8');
-  const b = Buffer.from(configuredToken, 'utf8');
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    res.status(403).json({
-      jsonrpc: '2.0',
-      error: { code: -32001, message: 'Forbidden: Invalid MCP bearer token' },
-      id: null,
-    });
-    return;
-  }
-
-  next();
-}
-
-function parseSearchParams(req: Request): {
+function parseSearchParams(
+  req: Request,
+  allowCacheBypass: boolean
+): {
   query: string;
   type: SearchRouteType;
   parallel: boolean;
@@ -74,34 +59,178 @@ function parseSearchParams(req: Request): {
   }
 
   const parallel = req.query.parallel === 'true' || req.query.parallel === '1';
-  const bypassCache = req.query.nocache === 'true' || req.query.nocache === '1';
+  const requestedNoCache = req.query.nocache === 'true' || req.query.nocache === '1';
 
   return {
     query: rawQ,
     type: rawType as SearchRouteType,
     parallel,
-    bypassCache,
+    // Only the owner tier can bypass the TTL cache
+    bypassCache: allowCacheBypass && requestedNoCache,
   };
 }
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(express.json({ limit: '256kb' }));
+
+  const searchRateLimiter = createRateLimiter({
+    keyPrefix: 'search',
+    windowMs: 60_000,
+    maxAnonymous: 8,
+    maxUser: 25,
+    maxOwner: 120,
+  });
+
+  const mcpRateLimiter = createRateLimiter({
+    keyPrefix: 'mcp',
+    windowMs: 60_000,
+    maxAnonymous: 12,
+    maxUser: 35,
+    maxOwner: 120,
+  });
+
+  const probeRateLimiter = createRateLimiter({
+    keyPrefix: 'probe',
+    windowMs: 60_000,
+    maxAnonymous: 2,
+    maxUser: 5,
+    maxOwner: 30,
+  });
+
+  const authRateLimiter = createRateLimiter({
+    keyPrefix: 'auth',
+    windowMs: 15 * 60_000,
+    maxAnonymous: 15,
+    maxUser: 25,
+    maxOwner: 60,
+  });
+
+  // Prevent search bots from indexing API/MCP endpoints
+  app.use(['/api', '/search', '/mcp', '/sse', '/messages'], (_req, res, next) => {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    next();
+  });
+
+  app.get('/robots.txt', (_req, res) => {
+    res
+      .type('text/plain; charset=utf-8')
+      .send(
+        [
+          'User-agent: *',
+          'Disallow: /api/',
+          'Disallow: /search',
+          'Disallow: /mcp',
+          'Disallow: /sse',
+          'Disallow: /messages',
+          '',
+        ].join('\n')
+      );
+  });
 
   // Healthcheck
   app.get('/health', (_req, res) => {
     res.json({
       status: 'ok',
-      service: 'pisearch-mcp-host',
+      service: 'search-mcp',
       port: PORT,
       uptimeSeconds: Math.round((Date.now() - STARTED_AT) / 1000),
     });
   });
 
-  // Detailed API & upstream health report
+  // Auth status & login / initial claim endpoints
+  app.get('/api/auth/status', async (req, res) => {
+    const identity = await resolveCallerIdentity(req);
+    res.json({
+      ...getAuthStatusSnapshot(),
+      authenticated: identity.authenticated,
+      tier: identity.tier,
+      email: identity.email ?? null,
+      authMethod: identity.authMethod ?? null,
+    });
+  });
+
+  app.post('/api/auth/claim', authRateLimiter, (req, res) => {
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const claimed = claimInitialAccessPassword(password);
+    if (!claimed.ok) {
+      res.status(400).json({ error: claimed.error || 'Unable to set passcode' });
+      return;
+    }
+    const session = issueSessionToken();
+    res.json({
+      ...session,
+      ...getAuthStatusSnapshot(),
+      authenticated: true,
+      tier: 'owner',
+      authMethod: 'session',
+    });
+  });
+
+  app.post('/api/auth/login', authRateLimiter, (req, res) => {
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!password) {
+      res.status(400).json({ error: 'Password is required.' });
+      return;
+    }
+    if (!verifyAccessPassword(password)) {
+      res.status(401).json({ error: 'Invalid access password.' });
+      return;
+    }
+    const session = issueSessionToken();
+    res.json({
+      ...session,
+      ...getAuthStatusSnapshot(),
+      authenticated: true,
+      tier: 'owner',
+      authMethod: 'session',
+    });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const token = extractBearerToken(req);
+    if (token) {
+      revokeSessionToken(token);
+    }
+    res.json({
+      ok: true,
+      ...getAuthStatusSnapshot(),
+      authenticated: false,
+      tier: 'anonymous',
+    });
+  });
+
+  app.post('/api/auth/client-token', authRateLimiter, requireOwnerAccess, (_req, res) => {
+    const clientToken = mintClientBearerToken();
+    res.json({
+      clientToken,
+      status: {
+        ...getAuthStatusSnapshot(),
+        authenticated: true,
+        tier: 'owner',
+      },
+    });
+  });
+
+  app.post('/api/auth/client-token/revoke', authRateLimiter, requireOwnerAccess, (_req, res) => {
+    revokeAllMintedClientTokens();
+    res.json({
+      ok: true,
+      status: {
+        ...getAuthStatusSnapshot(),
+        authenticated: true,
+        tier: 'owner',
+      },
+    });
+  });
+
+  // Detailed API & upstream health report (deep upstream probes restricted to owner)
   app.get('/api/health-report', async (req, res) => {
-    const deep = req.query.deep === 'true' || req.query.deep === '1';
+    const wantsDeep = req.query.deep === 'true' || req.query.deep === '1';
+    const identity = await resolveCallerIdentity(req);
+    const deep = wantsDeep && identity.tier === 'owner';
     const cache = getCacheStats();
     const adapters = getAdapterDescriptors();
     const upstream = deep ? await probeAllAdapters() : null;
@@ -120,6 +249,13 @@ async function startServer() {
         { name: 'MCP Streamable HTTP (/mcp)', status: 'ok', detail: '4 tools, 2 resources, 1 prompt registered' },
         { name: 'MCP Legacy SSE (/sse)', status: 'ok', detail: 'Active SSE session bridge ready' },
         { name: 'OpenAPI 3.1 Spec (/openapi.json)', status: 'ok', detail: 'Live schema serving' },
+        {
+          name: 'Auth Tiers & Bot Shield',
+          status: 'ok',
+          detail: getAuthStatusSnapshot().protected
+            ? 'Login Lock + Google Auth tiers active (8 / 25 / 120 req/min)'
+            : 'Google Auth tiers + per-IP rate limiting active (8 / 25 / 120 req/min)',
+        },
         {
           name: 'In-Memory TTL Cache',
           status: 'ok',
@@ -142,9 +278,10 @@ async function startServer() {
 
   // Playbook spec endpoint: GET /search?q=<query>&type=<auto|wiki|data|news|web>
   // Returns normalized JSON: [{source, title, url, snippet, date}]
-  app.get('/search', async (req, res) => {
+  app.get('/search', searchRateLimiter, requireSessionIfProtected, async (req, res) => {
     try {
-      const params = parseSearchParams(req);
+      const identity = await resolveCallerIdentity(req);
+      const params = parseSearchParams(req, identity.tier === 'owner');
       const result = await routeSearch(params);
       res.setHeader('X-Route-Type', result.meta.resolvedType);
       res.setHeader('X-Cache-Hit', String(result.meta.cacheHit));
@@ -157,9 +294,10 @@ async function startServer() {
   });
 
   // Rich dashboard endpoint with routing trace and per-adapter stats
-  app.get('/api/search', async (req, res) => {
+  app.get('/api/search', searchRateLimiter, requireSessionIfProtected, async (req, res) => {
     try {
-      const params = parseSearchParams(req);
+      const identity = await resolveCallerIdentity(req);
+      const params = parseSearchParams(req, identity.tier === 'owner');
       const result = await routeSearch(params);
       res.json(result);
     } catch (err) {
@@ -184,20 +322,21 @@ async function startServer() {
   app.get('/api/adapters', (_req, res) => {
     const minsRaw = Number(process.env.CACHE_TTL_MINUTES ?? '10');
     const cacheTtlMinutes = Number.isFinite(minsRaw) ? Math.min(15, Math.max(5, minsRaw)) : 10;
+    const authStatus = getAuthStatusSnapshot();
     res.json({
       adapters: getAdapterDescriptors(),
       cache: getCacheStats(),
       config: {
         port: PORT,
         searxngConfigured: Boolean(process.env.SEARXNG_URL?.trim()),
-        wikimediaContactEmail: process.env.WIKIMEDIA_CONTACT_EMAIL?.trim() || 'search-router@localhost',
+        wikimediaContactConfigured: Boolean(process.env.WIKIMEDIA_CONTACT_EMAIL?.trim()),
         cacheTtlMinutes,
-        authEnabled: Boolean(process.env.MCP_AUTH_TOKEN?.trim()),
+        authEnabled: authStatus.mcpTokenConfigured || authStatus.protected,
       },
     });
   });
 
-  app.post('/api/adapters/probe', async (_req, res) => {
+  app.post('/api/adapters/probe', probeRateLimiter, requireOwnerAccess, async (_req, res) => {
     try {
       const stats = await probeAllAdapters();
       res.json({ stats, timestamp: new Date().toISOString() });
@@ -206,17 +345,17 @@ async function startServer() {
     }
   });
 
-  app.post('/api/cache/clear', (_req, res) => {
+  app.post('/api/cache/clear', requireOwnerAccess, (_req, res) => {
     clearSearchCache();
     res.json({ cache: getCacheStats() });
   });
 
-  app.get('/api/repo-files', (_req, res) => {
+  app.get('/api/repo-files', requireSessionIfProtected, (_req, res) => {
     res.json({ files: getRepoFilesSnapshot() });
   });
 
   // MCP Streamable HTTP endpoint (stateless JSON-RPC + SSE support)
-  app.post('/mcp', verifyOptionalMcpBearer, async (req, res) => {
+  app.post('/mcp', mcpRateLimiter, verifyMcpAccess, async (req, res) => {
     const server = createSearchRouterMcpServer();
     try {
       const transport = new StreamableHTTPServerTransport({
@@ -244,7 +383,7 @@ async function startServer() {
     }
   });
 
-  app.get('/mcp', verifyOptionalMcpBearer, (_req, res) => {
+  app.get('/mcp', mcpRateLimiter, verifyMcpAccess, (_req, res) => {
     res.status(405).json({
       jsonrpc: '2.0',
       error: {
@@ -255,14 +394,14 @@ async function startServer() {
     });
   });
 
-  app.delete('/mcp', verifyOptionalMcpBearer, (_req, res) => {
+  app.delete('/mcp', mcpRateLimiter, verifyMcpAccess, (_req, res) => {
     res.status(200).json({ ok: true });
   });
 
   // Legacy MCP SSE transport (/sse + /messages) for older clients
   const sseTransports = new Map<string, { transport: SSEServerTransport; close: () => Promise<void> }>();
 
-  app.get('/sse', verifyOptionalMcpBearer, async (req, res) => {
+  app.get('/sse', mcpRateLimiter, verifyMcpAccess, async (req, res) => {
     const server = createSearchRouterMcpServer();
     const transport = new SSEServerTransport('/messages', res);
     const sessionId = transport.sessionId;
@@ -285,7 +424,7 @@ async function startServer() {
     await server.connect(transport);
   });
 
-  app.post('/messages', verifyOptionalMcpBearer, async (req, res) => {
+  app.post('/messages', mcpRateLimiter, verifyMcpAccess, async (req, res) => {
     const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : '';
     const entry = sseTransports.get(sessionId);
     if (!entry) {
@@ -312,6 +451,7 @@ async function startServer() {
         req.path === '/search' ||
         req.path === '/openapi.json' ||
         req.path === '/llms.txt' ||
+        req.path === '/robots.txt' ||
         req.path === '/mcp' ||
         req.path === '/sse' ||
         req.path === '/messages' ||
@@ -330,7 +470,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`PiSearch MCP Host listening on http://0.0.0.0:${PORT}`);
+    console.log(`Search MCP listening on http://0.0.0.0:${PORT}`);
   });
 }
 

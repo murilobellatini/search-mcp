@@ -1,40 +1,74 @@
-# PiSearch MCP Host
+# Search MCP
 
-Free-knowledge search router and [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server. Turns public APIs into a zero-key search endpoint (`GET /search`) and AI tool host (`POST /mcp`) built to run on a Raspberry Pi.
+Zero API keys. Zero HTML scraping. Skip $4–$15 per 1,000 commercial search fees—**Search MCP** routes 6 official public APIs into one [Model Context Protocol (MCP)](https://modelcontextprotocol.io) and REST search tool (`GET /search` & `POST /mcp`) you can use live or self-host anywhere.
 
-## What It Connects
+## Knowledge Groups
 
-| Route | Sources | Protocol / Format |
+| Group | Sources | Purpose |
 |---|---|---|
-| `wiki` | Wikipedia Search & REST Summary | MediaWiki JSON + REST v1 |
-| `data` | Wikidata Entity & SPARQL | Wikibase JSON + SPARQL 1.1 |
-| `news` | Tagesschau, GDELT, Hacker News | JSON (5s timeout per source) |
-| `web` | SearXNG (self-hosted on Pi) | SearXNG JSON (`settings.yml`) |
+| `wiki` | Wikipedia Search & REST Summary | People, places, concepts |
+| `data` | Wikidata Entity & SPARQL | Numbers, dates, relations |
+| `news` | Tagesschau, GDELT, Hacker News | Temporal & current events |
+| `web` | SearXNG (optional self-hosted) | Open web fallback |
 
-Outputs normalized JSON: `[{ source, title, url, snippet, date }]`.
+Returns normalized JSON: `[{ source, title, url, snippet, date }]`.
 
-## Quick Start (Raspberry Pi)
+## Connect Your AI (60-Second Setup)
 
-### Docker Compose (MCP Host `:8000` + SearXNG `:8080`)
+### Claude Code (CLI)
 
 ```bash
-cd deploy/pi
+claude mcp add --transport http search-mcp https://<your-host>/mcp
+```
+
+### Claude Desktop / Cursor / OpenCode
+
+```json
+{
+  "mcpServers": {
+    "search-mcp": {
+      "type": "streamable-http",
+      "url": "https://<your-host>/mcp"
+    }
+  }
+}
+```
+
+### Replit / Custom Agents (REST & OpenAPI)
+
+Import `https://<your-host>/openapi.json` or call:
+
+```bash
+curl "https://<your-host>/search?q=Alan+Turing&type=auto"
+```
+
+## Self-Host Anywhere
+
+### Docker Compose (includes optional SearXNG `:8080`)
+
+```bash
+cd deploy/self-host
 WIKIMEDIA_CONTACT_EMAIL="you@example.com" docker compose up -d --build
 ```
 
-### Native Node.js 22 + systemd
-
-```bash
-chmod +x deploy/pi/install.sh
-./deploy/pi/install.sh
-```
-
-### Local Development
+### Local / Node.js 22+
 
 ```bash
 npm install
-npm run dev
+npm run build
+PORT=8000 npm start
 ```
+
+## New Client Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `401` / `403` on `/mcp` or `/sse` | `MCP_AUTH_TOKEN` is configured on server | Add `Authorization: Bearer <token>` header in your client, or unset `MCP_AUTH_TOKEN` for local testing |
+| `406 Not Acceptable` on `POST /mcp` | Missing Streamable HTTP `Accept` header | Send `Accept: application/json, text/event-stream`, or switch older clients to `GET /sse` |
+| SSE connects, tool calls fail | Proxy buffering or wrong `/messages` path | Disable response buffering (`proxy_buffering off`) on Nginx/Caddy and preserve `?sessionId=...` |
+| `type=web` returns 0 results | `SEARXNG_URL` unset or JSON disabled | Set `SEARXNG_URL` and enable `json` under `search.formats` in `settings.yml`, or use `type=auto` |
+| Wikimedia `429` rate limit | Default unidentified User-Agent (~10 req/min) | Set `WIKIMEDIA_CONTACT_EMAIL` in server env vars (~200 req/min) |
+| Cloud AI cannot reach `localhost` | Cloud agents cannot access private LAN IPs | Use your public HTTPS URL (e.g. Cloud Run, VPS, Railway) instead of `localhost:8000` |
 
 ## Endpoints
 
@@ -43,43 +77,12 @@ npm run dev
 | `GET /search?q=<query>&type=<auto\|wiki\|data\|news\|web>` | Normalized JSON search array |
 | `POST /mcp` | MCP Streamable HTTP (`tools`, `resources`, `prompts`) |
 | `GET /sse` & `POST /messages` | Legacy MCP SSE transport |
-| `GET /openapi.json` | OpenAPI 3.1.0 specification (Swagger UI at `/`) |
+| `GET /openapi.json` | OpenAPI 3.1.0 specification (Swagger UI) |
 | `GET /api/metrics` | Live search throughput, latency, cache, and per-source stats |
 | `GET /api/health-report` | Local subsystem & upstream adapter health check |
 | `GET /llms.txt` | AI-readable service & tool map |
 
-## Repository Layout
+## License & Author
 
-```text
-├── server.ts                  # Express + MCP Streamable HTTP & SSE host
-├── src/
-│   ├── server/
-│   │   ├── searchRouter.ts    # Routing rules, 5s timeouts, TTL cache, metrics
-│   │   ├── mcpServer.ts       # MCP tools, resources, and prompts
-│   │   ├── mcpStdio.ts        # Stdio MCP transport for SSH / local CLI
-│   │   ├── openapiSpec.ts     # OpenAPI 3.1.0 generator
-│   │   └── repoExport.ts      # Allowlisted bundle manifest
-│   ├── components/            # Minimalistic console, Swagger UI, Health & Repo views
-│   └── shared/types.ts        # Shared TypeScript contracts
-├── deploy/pi/                 # Dockerfile, docker-compose, SearXNG, systemd, install.sh
-├── public/                    # favicon.svg & llms.txt
-├── AGENTS.md                  # Collaboration guide for AI coding agents
-├── CONTRIBUTING.md            # Guide for human contributors
-├── CITATION.cff               # Citation metadata (Open Knowledge format)
-└── LICENSE                    # MIT License (Murilo Bell)
-```
-
-## Environment Variables
-
-Configure via `.env` on your Raspberry Pi (or Secrets in cloud hosting):
-
-- `PORT` — `8000` on Raspberry Pi (`3000` in AI Studio preview)
-- `WIKIMEDIA_CONTACT_EMAIL` — Contact email for Wikimedia `User-Agent` (~200 req/min)
-- `SEARXNG_URL` — e.g. `http://127.0.0.1:8080` (`json` enabled in `settings.yml`)
-- `CACHE_TTL_MINUTES` — `5` to `15` (default `10`)
-- `MCP_AUTH_TOKEN` — Optional Bearer token for `/mcp` and `/sse`
-
-## Attribution & License
-
-Created by **Murilo Bell** · Released under the [MIT License](LICENSE).  
+Created by **Murilo Bellatini** · Released under the [MIT License](LICENSE).  
 Tagesschau `api2u` results are for private, non-commercial use only.

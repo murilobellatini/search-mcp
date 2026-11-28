@@ -1,6 +1,6 @@
 # AGENTS.md — AI Agent Collaboration Guide
 
-This repository hosts **PiSearch MCP Host**, a free-knowledge search router and Model Context Protocol (MCP) server.
+This repository hosts **Search MCP**, a free-knowledge search router and Model Context Protocol (MCP) server.
 
 ## Core Commands
 

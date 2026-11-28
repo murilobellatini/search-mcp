@@ -1,6 +1,6 @@
 ---
 name: Request New Knowledge Adapter
-about: Propose a free, open-knowledge API adapter for PiSearch MCP Host
+about: Propose a free, open-knowledge API adapter for Search MCP
 title: "[Adapter] "
 labels: enhancement
 ---
