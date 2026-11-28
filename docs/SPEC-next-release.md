@@ -46,12 +46,16 @@ Done when: tests show that an anonymous or normal user can never reach owner tie
 Done when: the card fits a 393x667 screen, works in light and dark, and all links are keyboard reachable.
 
 ## R2. Guest limit
-- Without sign-in: **2 search requests per 24 hours per IP (default)**, shared by `/search`, `/api/search` and MCP
-  tool calls. MCP `initialize` and `tools/list` do not count. Today: 8 per minute (12 for MCP).
-- The third one returns HTTP 429 with `Retry-After` and:
+- Without sign-in: **2 search requests per minute and 30 per day per IP**, then it resets. Shared by `/search`,
+  `/api/search` and MCP tool calls. MCP `initialize` and `tools/list` do not count.
+  Today: 8 per minute (12 for MCP).
+- The minute limit is a rolling 60 seconds. The day resets at 00:00 UTC **(default)**.
+- Over either limit: HTTP 429, `Retry-After` until that limit resets, and:
   "You reached the guest limit. Sign in to keep searching, free."
-- UI shows searches left and a sign-in button. Update every text that says 8/min (UI, health report, README,
-  OpenAPI spec, `public/llms.txt`).
+- UI shows searches left (minute and day), when they reset, and a sign-in button. Update every text that says
+  8/min (UI, health report, README, OpenAPI spec, `public/llms.txt`).
+
+Done when: tests with a fake clock cover the 3rd request in a minute, the 31st in a day, and both resets.
 
 ## R3. Personal token
 - Any signed-in Google user, including the owner, can create one in **Connect your AI**.
@@ -94,5 +98,4 @@ Done when: tests cover create, use on REST and MCP, replace, revoke, restart, an
 - MCP ready for human in the loop (approval step before results are used).
 
 ## Open questions
-- Guest limit: 2 per 24 hours (used here) or 2 in total?
 - Should signed-in users have a daily cap too?
