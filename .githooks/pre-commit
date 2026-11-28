@@ -1,0 +1,18 @@
+#!/bin/sh
+# Block secrets and type errors before they are committed.
+set -e
+cd "$(git rev-parse --show-toplevel)"
+
+if git diff --cached --name-only --diff-filter=ACM | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$'; then
+  echo "Blocked: .env files must not be committed." >&2
+  exit 1
+fi
+
+GITLEAKS=$(command -v gitleaks || echo "$HOME/.local/bin/gitleaks")
+if [ ! -x "$GITLEAKS" ]; then
+  echo "Blocked: install gitleaks (see CONTRIBUTING.md)." >&2
+  exit 1
+fi
+"$GITLEAKS" git --no-banner -l warn --redact --pre-commit --staged .
+
+npm run --silent lint

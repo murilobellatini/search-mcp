@@ -2,6 +2,25 @@
 
 Contributions that add free, open-knowledge adapters, improve routing accuracy, or enhance deployment compatibility are welcome.
 
+## Setup
+
+1. Install [gitleaks](https://github.com/gitleaks/gitleaks#installing).
+2. Run `npm install` (also turns on the git hooks in `.githooks/`).
+3. Copy `.env.example` to `.env.local` and fill in your own values.
+
+## Checks
+
+| When | What |
+| --- | --- |
+| Commit | secret scan, blocks `.env` files, type check |
+| Push | type check, build |
+| Pull request | all of the above in GitHub Actions |
+
+## Secrets
+
+- Never commit keys, tokens or passwords. This repository is public.
+- If one leaks, revoke it first. Deleting it from the code is not enough.
+
 ## Adding a New Knowledge Adapter
 
 1. Add the source name to `SourceName` in `src/shared/types.ts`.
