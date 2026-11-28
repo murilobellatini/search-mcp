@@ -3,6 +3,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/self-host/Dockerfile
+      args:
+        VITE_FIREBASE_API_KEY: "${VITE_FIREBASE_API_KEY:-}"
     container_name: search-mcp
     restart: unless-stopped
     ports:

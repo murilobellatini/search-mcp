@@ -10,7 +10,11 @@ import firebaseConfig from '../firebase-applet-config.json';
 
 export const OWNER_EMAIL = 'murilobell@gmail.com';
 
-const app = initializeApp(firebaseConfig);
+const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
+if (!apiKey) console.error('VITE_FIREBASE_API_KEY is not set: sign-in is off. See .env.example.');
+
+// A placeholder keeps the page loading when no key is set.
+const app = initializeApp({ ...firebaseConfig, apiKey: apiKey || 'missing-api-key' });
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
