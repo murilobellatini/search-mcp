@@ -27,6 +27,7 @@ Owner-only tabs are hidden from everyone else, and the server also refuses their
 
 ## Later ideas
 - Hosted enterprise offer, compliant by design.
+- **Goal of human in the loop: make Search MCP enterprise safe and ready.**
 - Human in the loop for signed-in users: they review and approve what gets digested.
 - MCP ready for human in the loop, so the client keeps full control of their information.
 
