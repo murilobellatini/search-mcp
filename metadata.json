@@ -1,0 +1,6 @@
+{
+  "name": "PiSearch MCP Host",
+  "description": "Free knowledge API search router and Model Context Protocol host with reproducible Raspberry Pi deployment.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

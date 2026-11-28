@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "pisearch-http": {
+      "type": "streamable-http",
+      "url": "http://raspberrypi.local:8000/mcp"
+    },
+    "pisearch-sse": {
+      "type": "sse",
+      "url": "http://raspberrypi.local:8000/sse"
+    },
+    "pisearch-ssh-stdio": {
+      "command": "ssh",
+      "args": [
+        "pi@raspberrypi.local",
+        "node",
+        "/opt/pisearch-mcp/src/server/mcpStdio.ts"
+      ]
+    }
+  }
+}

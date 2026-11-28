@@ -1,0 +1,24 @@
+# PiSearch MCP Host
+
+> Open-source search router and Model Context Protocol (MCP) server over free public knowledge APIs.
+
+## Primary Endpoints
+
+- Search Router (Normalized JSON array): GET /search?q={query}&type={auto|wiki|data|news|web}&parallel={true|false}
+- MCP Streamable HTTP: POST /mcp
+- MCP Legacy SSE: GET /sse (messages -> POST /messages?sessionId={id})
+- OpenAPI 3.1.0 Specification: GET /openapi.json
+- Live Search Metrics: GET /api/metrics
+- Health Report: GET /api/health-report?deep={true|false}
+
+## MCP Tools
+
+- `search_knowledge`: Routes queries across Wikipedia, Wikidata, Tagesschau, GDELT, Hacker News, and SearXNG.
+- `wikipedia_summary`: Fetches REST v1 article summaries.
+- `wikidata_sparql`: Runs read-only SELECT/ASK SPARQL queries against Wikidata.
+- `tagesschau_latest`: Fetches non-commercial German public-broadcast news headlines.
+
+## MCP Resources
+
+- `search-router://playbook`: Routing rules and operational limits.
+- `search-router://sources`: Active adapter metadata and live cache snapshot.

@@ -1,0 +1,20 @@
+use_default_settings: true
+
+general:
+  instance_name: "PiSearch SearXNG"
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "en"
+  formats:
+    - html
+    - json
+
+server:
+  secret_key: "change-me-on-your-raspberry-pi-before-exposing"
+  limiter: false
+  image_proxy: false
+
+ui:
+  static_use_hash: true
