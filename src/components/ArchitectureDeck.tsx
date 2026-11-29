@@ -112,7 +112,7 @@ const SLIDES: PitchSlide[] = [
       },
       {
         title: 'Data',
-        copy: 'Wikidata facts, numbers & SPARQL.',
+        copy: 'World Bank, Eurostat, Our World in Data, Wikidata.',
       },
       {
         title: 'Wiki & Web',
