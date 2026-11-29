@@ -6,6 +6,8 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // Path prefix when served behind a reverse proxy, e.g. BASE_PATH=/search-mcp/
+    base: process.env.BASE_PATH || '/',
     plugins: [
       react(),
       tailwindcss(),

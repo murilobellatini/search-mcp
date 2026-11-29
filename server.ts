@@ -584,7 +584,8 @@ export async function createApp(options?: CreateAppOptions): Promise<{
     const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
     const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
     const origin = `${Array.isArray(proto) ? proto[0] : proto}://${Array.isArray(host) ? host[0] : host}`;
-    res.json(buildOpenApiSpec(origin));
+    const prefix = (process.env.BASE_PATH || '').replace(/\/$/, '');
+    res.json(buildOpenApiSpec(`${origin}${prefix}`));
   });
 
   // Playbook spec endpoint: GET /search?q=<query>&type=<auto|wiki|data|news|web>
@@ -856,7 +857,7 @@ export async function createApp(options?: CreateAppOptions): Promise<{
 
 async function startServer() {
   const { app, authContext } = await createApp({ serveFrontend: true });
-  app.listen(PORT, '0.0.0.0', () => {
+  app.listen(PORT, process.env.HOST?.trim() || '0.0.0.0', () => {
     emitStructuredLog('server.started', {
       port: PORT,
       trustProxy: String(resolveTrustProxySetting()),

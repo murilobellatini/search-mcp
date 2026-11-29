@@ -1,3 +1,4 @@
+import { withBase } from '../lib/base.ts';
 import { ExternalLink, GitBranch, Globe, UserRound } from 'lucide-react';
 
 interface CreatorLinkItem {
@@ -43,7 +44,7 @@ export function CreatorCard() {
       <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-4 sm:items-center">
           <img
-            src="/creator.jpg"
+            src={withBase('/creator.jpg')}
             alt="Murilo Bellatini"
             width={96}
             height={96}

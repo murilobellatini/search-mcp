@@ -1,3 +1,4 @@
+import { appOrigin, withBase } from '../lib/base.ts';
 import { useEffect, useState } from 'react';
 import {
   Check,
@@ -173,7 +174,7 @@ export function ConnectAiGuide({
   onRequestGoogleSignIn?: () => void;
 }) {
   const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'http://localhost:8000';
+    typeof window !== 'undefined' ? appOrigin() : 'http://localhost:8000';
 
   const [hostTarget, setHostTarget] = useState<'hosted' | 'local'>('hosted');
   const [selectedClient, setSelectedClient] = useState<ClientGuideId>('claude-code');
@@ -462,7 +463,7 @@ export function ConnectAiGuide({
             <div className="border-t border-slate-200 pt-4 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
               <span>Machine-readable discovery files: </span>
               <a
-                href="/llms.txt"
+                href={withBase('/llms.txt')}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 font-mono text-blue-700 hover:underline dark:text-blue-400"
@@ -472,7 +473,7 @@ export function ConnectAiGuide({
               </a>
               <span className="mx-1.5">·</span>
               <a
-                href="/openapi.json"
+                href={withBase('/openapi.json')}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 font-mono text-blue-700 hover:underline dark:text-blue-400"

@@ -1,3 +1,4 @@
+import { appOrigin } from '../lib/base.ts';
 import { useState, type FormEvent } from 'react';
 import {
   AlertCircle,
@@ -149,7 +150,7 @@ export function SearchPlayground({
 
   const curlCommand = `curl -s -H "Authorization: Bearer ${
     manualBearer.trim() || '<YOUR_BEARER_TOKEN>'
-  }" "${window.location.origin}/search?q=${encodeURIComponent(
+  }" "${appOrigin()}/search?q=${encodeURIComponent(
     query.trim() || 'Alan Turing'
   )}&type=${routeType}${parallel ? '&parallel=true' : ''}"`;
 

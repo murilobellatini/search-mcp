@@ -1,3 +1,4 @@
+import { appOrigin } from '../lib/base.ts';
 import { useEffect, useState } from 'react';
 import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
 import {
@@ -124,7 +125,7 @@ export function SetupHealthExport({
   } | null>(null);
 
   const currentOrigin =
-    typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+    typeof window !== 'undefined' ? appOrigin() : 'http://localhost:3000';
 
   const resolvedBaseUrl =
     targetPreset === 'current' ? currentOrigin : 'http://localhost:8000';

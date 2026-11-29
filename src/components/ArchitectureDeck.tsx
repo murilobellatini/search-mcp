@@ -1,3 +1,4 @@
+import { appOrigin } from '../lib/base.ts';
 import { useEffect, useState } from 'react';
 import {
   BookOpen,
@@ -237,7 +238,7 @@ export function ArchitectureDeck() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'http://localhost:8000';
+    typeof window !== 'undefined' ? appOrigin() : 'http://localhost:8000';
   const currentSlide = SLIDES[slideIndex];
 
   useEffect(() => {
