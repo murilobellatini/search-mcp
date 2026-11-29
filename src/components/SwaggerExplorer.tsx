@@ -1,3 +1,4 @@
+import { appOrigin, withBase } from '../lib/base.ts';
 import { useEffect, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Copy, Download, KeyRound, Play, ShieldCheck } from 'lucide-react';
 
@@ -129,7 +130,7 @@ function EndpointRow({
     }
     const queryStr = qs.toString();
     const requestUrl = queryStr ? `${path}?${queryStr}` : path;
-    const fullOriginUrl = `${window.location.origin}${requestUrl}`;
+    const fullOriginUrl = `${appOrigin()}${requestUrl}`;
 
     const requiresBearer =
       path === '/search' ||
@@ -538,7 +539,7 @@ export function SwaggerExplorer({
           </div>
 
           <a
-            href="/openapi.json"
+            href={withBase('/openapi.json')}
             download="search-mcp-openapi.json"
             className="inline-flex items-center gap-2 whitespace-nowrap shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >

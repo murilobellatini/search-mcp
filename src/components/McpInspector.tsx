@@ -1,3 +1,4 @@
+import { appOrigin } from '../lib/base.ts';
 import { useEffect, useState } from 'react';
 import { Check, Copy, Play } from 'lucide-react';
 
@@ -138,7 +139,7 @@ export function McpInspector({ autoTriggerToken = 0, authToken = null }: McpInsp
   const [error, setError] = useState<string | null>(null);
   const [copiedEndpoint, setCopiedEndpoint] = useState<string | null>(null);
 
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:8000';
+  const origin = typeof window !== 'undefined' ? appOrigin() : 'http://localhost:8000';
   const streamableUrl = `${origin}/mcp`;
   const sseUrl = `${origin}/sse`;
 
