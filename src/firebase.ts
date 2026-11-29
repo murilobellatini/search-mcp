@@ -10,7 +10,15 @@ import firebaseConfig from '../firebase-applet-config.json';
 
 export const OWNER_EMAIL = 'murilobell@gmail.com';
 
-const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
+declare global {
+  interface Window {
+    __RUNTIME_CONFIG__?: { firebaseApiKey?: string };
+  }
+}
+
+// Server value first (set at run time), build-time value as fallback.
+const apiKey =
+  window.__RUNTIME_CONFIG__?.firebaseApiKey || import.meta.env.VITE_FIREBASE_API_KEY;
 export const isFirebaseConfigured = Boolean(apiKey);
 if (!isFirebaseConfigured) {
   console.info('VITE_FIREBASE_API_KEY is not set: Google Sign-In is disabled until configured.');

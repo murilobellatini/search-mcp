@@ -225,7 +225,7 @@ export default function App() {
   );
 
   async function handleGoogleSignIn() {
-    if (!import.meta.env.VITE_FIREBASE_API_KEY) {
+    if (!isFirebaseConfigured) {
       setGoogleError(
         'Google Sign-In requires VITE_FIREBASE_API_KEY in environment Secrets or .env.local.'
       );
