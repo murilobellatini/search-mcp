@@ -839,11 +839,12 @@ export async function createApp(options?: CreateAppOptions): Promise<{
         }
         const indexPath = path.join(distDir, 'index.html');
         if (fs.existsSync(indexPath)) {
-          const origin = resolvePublicOrigin(req);
+          const prefix = (process.env.BASE_PATH || '').replace(/\/$/, '');
+          const publicUrl = `${resolvePublicOrigin(req)}${prefix}`;
           const html = fs
             .readFileSync(indexPath, 'utf8')
             .split(DEFAULT_CANONICAL_ORIGIN)
-            .join(origin);
+            .join(publicUrl);
           res.type('text/html; charset=utf-8').send(html);
         } else {
           res.status(404).send('Production build missing. Run npm run build.');

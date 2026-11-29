@@ -4,4 +4,5 @@ set -e
 cd "$(git rev-parse --show-toplevel)"
 bun test
 npm run --silent lint
-npm run --silent build
+# never overwrite the live dist/ build
+npm run --silent build -- --outDir node_modules/.cache/prepush --emptyOutDir
