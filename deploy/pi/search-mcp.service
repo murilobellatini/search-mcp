@@ -3,7 +3,7 @@ Description=Search MCP on :3023 (behind nginx at /search-mcp/)
 
 [Service]
 WorkingDirectory=%h/projects/search-mcp
-Environment=NODE_ENV=production PORT=3023 HOST=127.0.0.1 TRUST_PROXY=1 BASE_PATH=/search-mcp/ DATA_DIR=%h/.local/share/search-mcp
+Environment=NODE_ENV=production PORT=3023 HOST=127.0.0.1 TRUST_PROXY=1 BASE_PATH=/search-mcp/ INSTANCE_NAME=raspberry-pi DATA_DIR=%h/.local/share/search-mcp
 EnvironmentFile=%h/.config/search-mcp/env
 ExecStart=/usr/bin/npx tsx server.ts
 Restart=always

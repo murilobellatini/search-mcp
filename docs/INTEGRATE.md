@@ -9,6 +9,9 @@ Use MCP Streamable HTTP. Send `Authorization: Bearer <token>` on every call.
 Token: your `smcp_` token (Connect your AI, after Google sign-in), or the server's `MCP_AUTH_TOKEN`
 for the owner's own agents (owner access: keep it on servers only, never in a browser or git).
 
+## Which server am I using?
+Set `INSTANCE_NAME`. It appears in the MCP instructions and in every `search_knowledge` answer as `instance`.
+
 ## Tool
 `search_knowledge` with `{"q": "...", "type": "auto"}`. The answer is text holding JSON:
 `{"results": [{source, title, url, snippet, date}]}`. `dryRun: true` previews the query for human approval.

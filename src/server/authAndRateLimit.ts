@@ -471,6 +471,19 @@ export function createAuthContext(options?: AuthContextOptions) {
       return mcpOwner;
     }
 
+    // Extra server tokens: unlimited searches, never owner access.
+    const extraTokens = (process.env.UNLIMITED_TOKENS ?? '').split(',').map((t) => t.trim()).filter(Boolean);
+    if (extraTokens.some((extra) => timingSafeCompareStrings(token, extra))) {
+      const unlimited: CallerIdentity = {
+        tier: 'user',
+        authenticated: true,
+        authMethod: 'personal-token',
+        isOwnerRateToken: true,
+      };
+      (req as RequestWithIdentity).__callerIdentity = unlimited;
+      return unlimited;
+    }
+
     // R0 & R3: Personal smcp_ tokens stay strictly at 'user' tier (never grant owner access on owner routes),
     // while inheriting owner unlimited rate or verified GitHub Star bonus (10/min & 150/day).
     if (token.startsWith('smcp_')) {
