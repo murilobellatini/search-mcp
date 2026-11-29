@@ -1,6 +1,6 @@
 {
   "name": "search-mcp",
-  "description": "Free web & knowledge search for any AI—zero API keys, zero HTML scraping. Routes 6 official public APIs into one MCP & REST search router.",
+  "description": "Free web & knowledge search for any AI—zero API keys, zero HTML scraping. Routes 9 official public APIs into one MCP & REST search router.",
   "private": false,
   "version": "1.1.0",
   "license": "MIT",

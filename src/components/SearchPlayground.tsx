@@ -179,7 +179,7 @@ export function SearchPlayground({
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400">
               Query <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-800 dark:bg-slate-800 dark:text-slate-200">GET /search</code>{' '}
-              with automatic classification across Wikipedia, Wikidata, Tagesschau, GDELT, Hacker News, and SearXNG.
+              with automatic classification across Wikipedia, Wikidata, World Bank, Eurostat, Our World in Data, Tagesschau, GDELT, Hacker News, and SearXNG.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">

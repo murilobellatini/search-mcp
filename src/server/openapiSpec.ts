@@ -5,7 +5,7 @@ export function buildOpenApiSpec(serverOrigin: string) {
       title: 'Search MCP — Knowledge Search Router API',
       version: '1.1.0',
       description:
-        'Open-source search router over free knowledge APIs (Wikipedia, Wikidata, Tagesschau, GDELT, Hacker News, and optional SearXNG) paired with a Human-in-the-Loop Model Context Protocol (MCP) server and outbound secret guard. External REST (`/search`) and MCP (`/mcp`, `/sse`, `/messages`) require an `Authorization: Bearer` token (2/min · 30/day standard; 10/min · 150/day after starring `murilobellatini/search-mcp`; Unlimited for owner). Browser Playground (`/api/search`) allows unlogged testing at 2/min · 10/day.',
+        'Open-source search router over free knowledge APIs (Wikipedia, Wikidata, World Bank, Eurostat, Our World in Data, Tagesschau, GDELT, Hacker News, and optional SearXNG) paired with a Human-in-the-Loop Model Context Protocol (MCP) server and outbound secret guard. External REST (`/search`) and MCP (`/mcp`, `/sse`, `/messages`) require an `Authorization: Bearer` token (2/min · 30/day standard; 10/min · 150/day after starring `murilobellatini/search-mcp`; Unlimited for owner). Browser Playground (`/api/search`) allows unlogged testing at 2/min · 10/day.',
     },
     servers: [
       {
@@ -297,7 +297,7 @@ export function buildOpenApiSpec(serverOrigin: string) {
           tags: ['Operations'],
           summary: 'Probe all upstream knowledge APIs (Owner only)',
           description:
-            'Requires owner authentication. Runs a live check against Wikipedia, Wikidata, Hacker News, GDELT, Tagesschau, and SearXNG.',
+            'Requires owner authentication. Runs a live check against Wikipedia, Wikidata, World Bank, Eurostat, Our World in Data, Hacker News, GDELT, Tagesschau, and SearXNG.',
           security: [{ bearerAuth: [] }],
           responses: {
             '200': { description: 'Per-adapter status and latency measurements' },
@@ -385,7 +385,7 @@ export function buildOpenApiSpec(serverOrigin: string) {
           properties: {
             source: {
               type: 'string',
-              enum: ['wikipedia', 'wikidata', 'tagesschau', 'gdelt', 'hackernews', 'searxng'],
+              enum: ['wikipedia', 'wikidata', 'tagesschau', 'gdelt', 'hackernews', 'searxng', 'worldbank', 'eurostat', 'owid'],
             },
             title: { type: 'string' },
             url: { type: 'string', format: 'uri' },

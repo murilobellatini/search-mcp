@@ -110,7 +110,7 @@ const REPO_FILE_ALLOWLIST: AllowlistedRepoFile[] = [
     path: 'src/server/searchRouter.ts',
     title: 'Search Router Engine',
     language: 'typescript',
-    description: 'Auto-routing rules, 5s per-source timeouts, TTL cache, and 6 free API adapters.',
+    description: 'Auto-routing rules, 5s per-source timeouts, TTL cache, and 9 free API adapters.',
   },
   {
     path: 'src/server/mcpServer.ts',
