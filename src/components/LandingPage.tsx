@@ -221,7 +221,7 @@ export function LandingPage({
           </h1>
 
           <p className="max-w-md text-sm leading-relaxed text-slate-600 dark:text-slate-300 sm:text-base">
-            One key-free endpoint for 6 public knowledge APIs—$0 per search, Human-in-the-Loop by default.
+            One key-free endpoint for 9 public knowledge APIs—$0 per search, Human-in-the-Loop by default.
           </p>
 
           <p className="border-l-2 border-blue-600 pl-3 text-xs font-medium text-slate-700 dark:border-sky-400 dark:text-slate-200">
