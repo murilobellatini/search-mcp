@@ -5,7 +5,7 @@ export function buildOpenApiSpec(serverOrigin: string) {
       title: 'Search MCP — Knowledge Search Router API',
       version: '1.1.0',
       description:
-        'Open-source search router over free knowledge APIs (Wikipedia, Wikidata, Tagesschau, GDELT, Hacker News, and optional SearXNG) paired with a Human-in-the-Loop Model Context Protocol (MCP) server and outbound secret guard. All search and MCP requests require an `Authorization: Bearer` token (no unlogged usage). Standard authenticated accounts get 2 requests/min and 30/day; starring `murilobellatini/search-mcp` unlocks 60/min (75/min MCP) extra usage; owner tier has unlimited searches.',
+        'Open-source search router over free knowledge APIs (Wikipedia, Wikidata, Tagesschau, GDELT, Hacker News, and optional SearXNG) paired with a Human-in-the-Loop Model Context Protocol (MCP) server and outbound secret guard. External REST (`/search`) and MCP (`/mcp`, `/sse`, `/messages`) require an `Authorization: Bearer` token (2/min · 30/day standard; 10/min · 150/day after starring `murilobellatini/search-mcp`; Unlimited for owner). Browser Playground (`/api/search`) allows unlogged testing at 2/min · 10/day.',
     },
     servers: [
       {
@@ -41,7 +41,7 @@ export function buildOpenApiSpec(serverOrigin: string) {
           tags: ['Search Router'],
           summary: 'Route a search query and return normalized results',
           description:
-            'Playbook endpoint (Bearer token required). Automatically classifies the query (news -> data -> wiki -> web fallback) or uses the explicit `type` parameter. Returns a flat normalized JSON array `[{source, title, url, snippet, date}]`. Standard authenticated cap: 2/min rolling and 30/day (00:00 UTC reset) shared across /search, /api/search, and MCP tools/call; starring `murilobellatini/search-mcp` unlocks 60/min extra usage.',
+            'Playbook endpoint (Bearer token required; 401 when unlogged). Automatically classifies the query (news -> data -> wiki -> web fallback) or uses the explicit `type` parameter. Returns a flat normalized JSON array `[{source, title, url, snippet, date}]`. Standard authenticated cap: 2/min rolling and 30/day (00:00 UTC reset) shared across /search, /api/search, and MCP tools/call; starring `murilobellatini/search-mcp` unlocks 10/min & 150/day; owner tier is unlimited.',
           security: [{ bearerAuth: [] }],
           parameters: [
             {
@@ -130,10 +130,10 @@ export function buildOpenApiSpec(serverOrigin: string) {
       '/api/search': {
         get: {
           tags: ['Search Router'],
-          summary: 'Search with full routing diagnostics and per-adapter metrics',
+          summary: 'Search with full routing diagnostics (Playground & Dashboard)',
           description:
-            'Bearer token required. Returns the normalized `results` array plus `meta` containing the routing decision trace, cache status, and per-source latency/error breakdown.',
-          security: [{ bearerAuth: [] }],
+            'Powers the interactive Playground (2/min & 10/day unlogged per IP; 2/min & 30/day signed in; 10/min & 150/day starred; Unlimited owner). Returns normalized `results` plus `meta` routing trace and per-source latency breakdown.',
+          security: [{ bearerAuth: [] }, {}],
           parameters: [
             {
               name: 'q',
@@ -190,7 +190,7 @@ export function buildOpenApiSpec(serverOrigin: string) {
           tags: ['MCP'],
           summary: 'MCP Streamable HTTP JSON-RPC endpoint',
           description:
-            'Requires `Authorization: Bearer <token>` (no unlogged usage). Accepts Model Context Protocol JSON-RPC 2.0 requests (`initialize`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`). Discovery methods (`initialize`, `tools/list`) do not consume search quota; `tools/call` shares the 2/min · 30/day standard cap (or 75/min after starring `murilobellatini/search-mcp`, unlimited for owner).',
+            'Requires `Authorization: Bearer <token>` (401 when unlogged). Accepts Model Context Protocol JSON-RPC 2.0 requests (`initialize`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`). Discovery methods (`initialize`, `tools/list`) do not consume search quota; `tools/call` shares the 2/min · 30/day standard cap, 10/min · 150/day after starring `murilobellatini/search-mcp`, and is unlimited for owner.',
           security: [{ bearerAuth: [] }],
           requestBody: {
             required: true,

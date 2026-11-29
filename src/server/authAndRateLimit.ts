@@ -58,14 +58,24 @@ interface GuestRateState {
   dayCount: number;
 }
 
+export const PLAYGROUND_ANONYMOUS_MINUTE_LIMIT = 2;
+export const PLAYGROUND_ANONYMOUS_DAILY_LIMIT = 10;
+export const PLAYGROUND_LIMIT_EXCEEDED_MESSAGE =
+  'Playground preview limit reached (2/min, 10/day). Sign in on Connect your AI to generate a Bearer token.';
+
 export const STANDARD_MINUTE_LIMIT = 2;
 export const STANDARD_DAILY_LIMIT = 30;
 export const STANDARD_LIMIT_EXCEEDED_MESSAGE =
-  'You reached the standard limit (2/min, 30/day). Star murilobellatini/search-mcp on GitHub to unlock 60/min extra usage.';
+  'You reached the standard limit (2/min, 30/day). Star murilobellatini/search-mcp on GitHub to unlock 10/min & 150/day.';
+
+export const STARRED_MINUTE_LIMIT = 10;
+export const STARRED_DAILY_LIMIT = 150;
+export const STARRED_LIMIT_EXCEEDED_MESSAGE =
+  'You reached the Star Bonus limit (10/min, 150/day). Quota resets automatically.';
 
 // Backwards-compatible aliases
-export const GUEST_MINUTE_LIMIT = STANDARD_MINUTE_LIMIT;
-export const GUEST_DAILY_LIMIT = STANDARD_DAILY_LIMIT;
+export const GUEST_MINUTE_LIMIT = PLAYGROUND_ANONYMOUS_MINUTE_LIMIT;
+export const GUEST_DAILY_LIMIT = PLAYGROUND_ANONYMOUS_DAILY_LIMIT;
 export const GUEST_LIMIT_EXCEEDED_MESSAGE = STANDARD_LIMIT_EXCEEDED_MESSAGE;
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
@@ -361,23 +371,41 @@ export function createAuthContext(options?: AuthContextOptions) {
     return state;
   }
 
-  function getStandardQuotaSnapshot(subjectKey: string): GuestQuotaSnapshot {
+  function getQuotaSnapshot(
+    bucketKey: string,
+    minuteLimit: number,
+    dailyLimit: number
+  ): GuestQuotaSnapshot {
     const tsMs = now();
-    const state = getOrPruneQuotaBucket(subjectKey, tsMs);
-    const minuteRemaining = Math.max(0, STANDARD_MINUTE_LIMIT - state.minuteTimestamps.length);
-    const dailyRemaining = Math.max(0, STANDARD_DAILY_LIMIT - state.dayCount);
+    const state = getOrPruneQuotaBucket(bucketKey, tsMs);
+    const minuteRemaining = Math.max(0, minuteLimit - state.minuteTimestamps.length);
+    const dailyRemaining = Math.max(0, dailyLimit - state.dayCount);
     const minuteResetMs =
       state.minuteTimestamps.length > 0 ? state.minuteTimestamps[0] + 60_000 : tsMs + 60_000;
     const dailyResetMs = getNextUtcMidnightMs(tsMs);
 
     return {
-      minuteLimit: STANDARD_MINUTE_LIMIT,
+      minuteLimit,
       minuteRemaining,
       minuteResetAt: new Date(minuteResetMs).toISOString(),
-      dailyLimit: STANDARD_DAILY_LIMIT,
+      dailyLimit,
       dailyRemaining,
       dailyResetAt: new Date(dailyResetMs).toISOString(),
     };
+  }
+
+  function getStandardQuotaSnapshot(subjectKey: string, starred = false): GuestQuotaSnapshot {
+    return starred
+      ? getQuotaSnapshot(`star:${subjectKey}`, STARRED_MINUTE_LIMIT, STARRED_DAILY_LIMIT)
+      : getQuotaSnapshot(`std:${subjectKey}`, STANDARD_MINUTE_LIMIT, STANDARD_DAILY_LIMIT);
+  }
+
+  function getPlaygroundQuotaSnapshot(req: Request): GuestQuotaSnapshot {
+    return getQuotaSnapshot(
+      `anon:ip:${getClientIp(req)}`,
+      PLAYGROUND_ANONYMOUS_MINUTE_LIMIT,
+      PLAYGROUND_ANONYMOUS_DAILY_LIMIT
+    );
   }
 
   function getAuthStatusSnapshot() {
@@ -391,13 +419,16 @@ export function createAuthContext(options?: AuthContextOptions) {
       firebaseAuthEnabled: isFirebaseAuthEnabled() || Boolean(options?.verifyGoogleIdToken),
       bearerRequired: true,
       limits: {
+        anonymousPlaygroundPerMin: PLAYGROUND_ANONYMOUS_MINUTE_LIMIT,
+        anonymousPlaygroundPerDay: PLAYGROUND_ANONYMOUS_DAILY_LIMIT,
         anonymousPerMin: 0,
         anonymousPerDay: 0,
         userPerMin: STANDARD_MINUTE_LIMIT,
         userPerDay: STANDARD_DAILY_LIMIT,
         userMcpPerMin: STANDARD_MINUTE_LIMIT,
-        userStarredPerMin: 60,
-        userStarredMcpPerMin: 75,
+        userStarredPerMin: STARRED_MINUTE_LIMIT,
+        userStarredPerDay: STARRED_DAILY_LIMIT,
+        userStarredMcpPerMin: STARRED_MINUTE_LIMIT,
         ownerPerMin: null,
         ownerUnlimited: true,
       },
@@ -441,7 +472,7 @@ export function createAuthContext(options?: AuthContextOptions) {
     }
 
     // R0 & R3: Personal smcp_ tokens stay strictly at 'user' tier (never grant owner access on owner routes),
-    // while inheriting owner unlimited rate or verified GitHub Star bonus (60/min REST, 75/min MCP).
+    // while inheriting owner unlimited rate or verified GitHub Star bonus (10/min & 150/day).
     if (token.startsWith('smcp_')) {
       const verified = tokenStore.verifyAndTouch(token);
       if (verified) {
@@ -618,44 +649,51 @@ export function createAuthContext(options?: AuthContextOptions) {
     });
   }
 
-  function applyStandardQuotaHeaders(
+  function applyTieredQuotaHeaders(
     res: Response,
     tsMs: number,
     state: GuestRateState,
+    minuteLimit: number,
+    dailyLimit: number,
+    tierHeader: string,
     blockedReason?: 'minute' | 'daily'
   ): void {
-    const minRem = Math.max(0, STANDARD_MINUTE_LIMIT - state.minuteTimestamps.length);
-    const dayRem = Math.max(0, STANDARD_DAILY_LIMIT - state.dayCount);
+    const minRem = Math.max(0, minuteLimit - state.minuteTimestamps.length);
+    const dayRem = Math.max(0, dailyLimit - state.dayCount);
     const oldest = state.minuteTimestamps[0] ?? tsMs;
     const minResetMs = state.minuteTimestamps.length > 0 ? oldest + 60_000 : tsMs + 60_000;
     const dayResetMs = getNextUtcMidnightMs(tsMs);
 
-    res.setHeader('X-Access-Tier', 'user');
-    res.setHeader('X-RateLimit-Limit', String(STANDARD_MINUTE_LIMIT));
+    res.setHeader('X-Access-Tier', tierHeader);
+    res.setHeader('X-RateLimit-Limit', String(minuteLimit));
     res.setHeader('X-RateLimit-Remaining', String(minRem));
     res.setHeader(
       'X-RateLimit-Reset',
       String(Math.ceil((blockedReason === 'daily' ? dayResetMs : minResetMs) / 1000))
     );
-    res.setHeader('X-RateLimit-Minute-Limit', String(STANDARD_MINUTE_LIMIT));
+    res.setHeader('X-RateLimit-Minute-Limit', String(minuteLimit));
     res.setHeader('X-RateLimit-Minute-Remaining', String(minRem));
     res.setHeader('X-RateLimit-Minute-Reset', new Date(minResetMs).toISOString());
-    res.setHeader('X-RateLimit-Daily-Limit', String(STANDARD_DAILY_LIMIT));
+    res.setHeader('X-RateLimit-Daily-Limit', String(dailyLimit));
     res.setHeader('X-RateLimit-Daily-Remaining', String(dayRem));
     res.setHeader('X-RateLimit-Daily-Reset', new Date(dayResetMs).toISOString());
   }
 
-  function enforceStandardSearchLimit(
-    subjectKey: string,
-    req: Request,
-    res: Response,
-    isMcp: boolean
-  ): boolean {
+  function enforceTieredQuota(opts: {
+    bucketKey: string;
+    minuteLimit: number;
+    dailyLimit: number;
+    tierHeader: string;
+    exceededMessage: string;
+    req: Request;
+    res: Response;
+    isMcp: boolean;
+  }): boolean {
     const tsMs = now();
-    const state = getOrPruneQuotaBucket(subjectKey, tsMs);
+    const state = getOrPruneQuotaBucket(opts.bucketKey, tsMs);
 
-    const overDaily = state.dayCount >= STANDARD_DAILY_LIMIT;
-    const overMinute = state.minuteTimestamps.length >= STANDARD_MINUTE_LIMIT;
+    const overDaily = state.dayCount >= opts.dailyLimit;
+    const overMinute = state.minuteTimestamps.length >= opts.minuteLimit;
 
     if (overDaily || overMinute) {
       totalBlockedRequests += 1;
@@ -665,32 +703,40 @@ export function createAuthContext(options?: AuthContextOptions) {
         : (state.minuteTimestamps[0] ?? tsMs) + 60_000;
       const retryAfterSec = Math.max(1, Math.ceil((resetTargetMs - tsMs) / 1000));
 
-      res.setHeader('Retry-After', String(retryAfterSec));
-      applyStandardQuotaHeaders(res, tsMs, state, reason);
+      opts.res.setHeader('Retry-After', String(retryAfterSec));
+      applyTieredQuotaHeaders(
+        opts.res,
+        tsMs,
+        state,
+        opts.minuteLimit,
+        opts.dailyLimit,
+        opts.tierHeader,
+        reason
+      );
 
       emitStructuredLog('rate_limit.exceeded', {
-        limiter: 'standard_shared',
-        tier: 'user',
+        limiter: 'tiered_shared',
+        tier: opts.tierHeader,
         reason,
         retryAfterSec,
       });
 
-      if (isMcp) {
+      if (opts.isMcp) {
         const rpcId =
-          req.body && !Array.isArray(req.body) && typeof req.body === 'object'
-            ? ((req.body as { id?: unknown }).id ?? null)
+          opts.req.body && !Array.isArray(opts.req.body) && typeof opts.req.body === 'object'
+            ? ((opts.req.body as { id?: unknown }).id ?? null)
             : null;
-        res.status(429).json({
+        opts.res.status(429).json({
           jsonrpc: '2.0',
           error: {
             code: -32029,
-            message: STANDARD_LIMIT_EXCEEDED_MESSAGE,
+            message: opts.exceededMessage,
           },
           id: rpcId,
         });
       } else {
-        res.status(429).json({
-          error: STANDARD_LIMIT_EXCEEDED_MESSAGE,
+        opts.res.status(429).json({
+          error: opts.exceededMessage,
           retryAfterSeconds: retryAfterSec,
         });
       }
@@ -699,7 +745,14 @@ export function createAuthContext(options?: AuthContextOptions) {
 
     state.minuteTimestamps.push(tsMs);
     state.dayCount += 1;
-    applyStandardQuotaHeaders(res, tsMs, state);
+    applyTieredQuotaHeaders(
+      opts.res,
+      tsMs,
+      state,
+      opts.minuteLimit,
+      opts.dailyLimit,
+      opts.tierHeader
+    );
     return true;
   }
 
@@ -712,6 +765,7 @@ export function createAuthContext(options?: AuthContextOptions) {
     maxOwner?: number;
     unlimitedForOwner?: boolean;
     useSharedStandardQuota?: boolean;
+    allowAnonymousPlayground?: boolean;
     onlyForMcpToolCalls?: boolean;
   }) {
     return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -735,22 +789,50 @@ export function createAuthContext(options?: AuthContextOptions) {
         return;
       }
 
-      if (
-        limiterOptions.useSharedStandardQuota &&
-        identity.tier === 'user' &&
-        !identity.starVerified &&
-        !identity.isOwnerRateToken
-      ) {
-        const allowed = enforceStandardSearchLimit(
-          subjectKey,
-          req,
-          res,
-          Boolean(limiterOptions.onlyForMcpToolCalls)
-        );
-        if (allowed) {
-          next();
+      if (limiterOptions.useSharedStandardQuota) {
+        const isMcp = Boolean(limiterOptions.onlyForMcpToolCalls);
+        if (identity.tier === 'anonymous' && limiterOptions.allowAnonymousPlayground) {
+          const allowed = enforceTieredQuota({
+            bucketKey: `anon:ip:${ip}`,
+            minuteLimit: PLAYGROUND_ANONYMOUS_MINUTE_LIMIT,
+            dailyLimit: PLAYGROUND_ANONYMOUS_DAILY_LIMIT,
+            tierHeader: 'anonymous',
+            exceededMessage: PLAYGROUND_LIMIT_EXCEEDED_MESSAGE,
+            req,
+            res,
+            isMcp,
+          });
+          if (allowed) next();
+          return;
         }
-        return;
+        if (identity.tier === 'user' && identity.starVerified && !identity.isOwnerRateToken) {
+          const allowed = enforceTieredQuota({
+            bucketKey: `star:${subjectKey}`,
+            minuteLimit: STARRED_MINUTE_LIMIT,
+            dailyLimit: STARRED_DAILY_LIMIT,
+            tierHeader: 'user-starred',
+            exceededMessage: STARRED_LIMIT_EXCEEDED_MESSAGE,
+            req,
+            res,
+            isMcp,
+          });
+          if (allowed) next();
+          return;
+        }
+        if (identity.tier === 'user' && !identity.starVerified && !identity.isOwnerRateToken) {
+          const allowed = enforceTieredQuota({
+            bucketKey: `std:${subjectKey}`,
+            minuteLimit: STANDARD_MINUTE_LIMIT,
+            dailyLimit: STANDARD_DAILY_LIMIT,
+            tierHeader: 'user',
+            exceededMessage: STANDARD_LIMIT_EXCEEDED_MESSAGE,
+            req,
+            res,
+            isMcp,
+          });
+          if (allowed) next();
+          return;
+        }
       }
 
       const tsMs = now();
@@ -758,7 +840,7 @@ export function createAuthContext(options?: AuthContextOptions) {
         ? (limiterOptions.maxOwner ?? 240)
         : identity.tier === 'user'
           ? identity.starVerified
-            ? (limiterOptions.maxUserStarred ?? 60)
+            ? (limiterOptions.maxUserStarred ?? STARRED_MINUTE_LIMIT)
             : (limiterOptions.maxUser ?? STANDARD_MINUTE_LIMIT)
           : limiterOptions.maxAnonymous;
 
@@ -805,7 +887,7 @@ export function createAuthContext(options?: AuthContextOptions) {
 
         const upgradeHint =
           identity.tier === 'user' && !identity.starVerified && !identity.isOwnerRateToken
-            ? ' Star murilobellatini/search-mcp on GitHub to unlock 60/min extra usage.'
+            ? ' Star murilobellatini/search-mcp on GitHub to unlock 10/min & 150/day.'
             : '';
         res.status(429).json({
           error: `Rate limit exceeded (${limit} requests per ${Math.round(limiterOptions.windowMs / 1000)}s for ${identity.tier} tier). Retry in ${retryAfterSec}s.${upgradeHint}`,
@@ -829,6 +911,7 @@ export function createAuthContext(options?: AuthContextOptions) {
     tokenStore,
     getAuthStatusSnapshot,
     getStandardQuotaSnapshot,
+    getPlaygroundQuotaSnapshot,
     resolveCallerIdentity,
     requireAuthenticated,
     requireSessionIfProtected,

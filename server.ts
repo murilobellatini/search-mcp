@@ -103,6 +103,7 @@ export async function createApp(options?: CreateAppOptions): Promise<{
     tokenStore,
     getAuthStatusSnapshot,
     getStandardQuotaSnapshot,
+    getPlaygroundQuotaSnapshot,
     resolveCallerIdentity,
     requireAuthenticated,
     requireSessionIfProtected,
@@ -115,26 +116,36 @@ export async function createApp(options?: CreateAppOptions): Promise<{
     issueStarBonusToken,
   } = authContext;
 
-  // Unlogged usage removed: Bearer token / sign-in required.
-  // Standard (non-starred) accounts: 2/min rolling + 30/day UTC shared across /search, /api/search, and MCP tools/call.
-  // Repo stargazers unlock 60/min (REST) and 75/min (MCP); owner tier & owner tokens have unlimited searches.
+  // Protected /search requires Bearer token: 2/min & 30/day standard, 10/min & 150/day GitHub star, Unlimited owner.
   const searchRateLimiter = createRateLimiter({
     keyPrefix: 'search',
     windowMs: 60_000,
     maxAnonymous: 0,
     maxUser: 2,
-    maxUserStarred: 60,
+    maxUserStarred: 10,
     unlimitedForOwner: true,
     useSharedStandardQuota: true,
   });
 
-  // Discovery calls (initialize, tools/list, etc.) still require Bearer auth (verifyMcpAccess) without consuming 2/min · 30/day search quota.
+  // In-browser Playground (/api/search) allows unlogged demo at 2/min & 10/day per IP; authenticated users share their tier quota.
+  const playgroundRateLimiter = createRateLimiter({
+    keyPrefix: 'search',
+    windowMs: 60_000,
+    maxAnonymous: 2,
+    maxUser: 2,
+    maxUserStarred: 10,
+    unlimitedForOwner: true,
+    useSharedStandardQuota: true,
+    allowAnonymousPlayground: true,
+  });
+
+  // Discovery calls (initialize, tools/list, etc.) still require Bearer auth (verifyMcpAccess) without consuming search quota.
   const mcpToolRateLimiter = createRateLimiter({
     keyPrefix: 'mcp',
     windowMs: 60_000,
     maxAnonymous: 0,
     maxUser: 2,
-    maxUserStarred: 75,
+    maxUserStarred: 10,
     unlimitedForOwner: true,
     useSharedStandardQuota: true,
     onlyForMcpToolCalls: true,
@@ -154,7 +165,7 @@ export async function createApp(options?: CreateAppOptions): Promise<{
     windowMs: 60_000,
     maxAnonymous: 2,
     maxUser: 5,
-    maxOwner: 30,
+    unlimitedForOwner: true,
   });
 
   const authRateLimiter = createRateLimiter({
@@ -162,7 +173,7 @@ export async function createApp(options?: CreateAppOptions): Promise<{
     windowMs: 15 * 60_000,
     maxAnonymous: 15,
     maxUser: 25,
-    maxOwner: 60,
+    unlimitedForOwner: true,
   });
 
   // Prevent search bots from indexing API/MCP endpoints
@@ -203,12 +214,11 @@ export async function createApp(options?: CreateAppOptions): Promise<{
   // Auth status & env-backed owner login / logout endpoints (no open claim route)
   app.get('/api/auth/status', async (req, res) => {
     const identity = await resolveCallerIdentity(req);
+    const playgroundQuota =
+      identity.tier === 'anonymous' ? getPlaygroundQuotaSnapshot(req) : null;
     const standardQuota =
-      identity.tier === 'user' &&
-      !identity.starVerified &&
-      !identity.isOwnerRateToken &&
-      identity.uid
-        ? getStandardQuotaSnapshot(`uid:${identity.uid}`)
+      identity.tier === 'user' && !identity.isOwnerRateToken && identity.uid
+        ? getStandardQuotaSnapshot(`uid:${identity.uid}`, Boolean(identity.starVerified))
         : null;
     res.json({
       ...getAuthStatusSnapshot(),
@@ -218,8 +228,9 @@ export async function createApp(options?: CreateAppOptions): Promise<{
       authMethod: identity.authMethod ?? null,
       starVerified: Boolean(identity.starVerified),
       githubUsername: identity.githubUsername ?? null,
-      guestQuota: standardQuota,
+      guestQuota: standardQuota ?? playgroundQuota,
       standardQuota,
+      playgroundQuota,
     });
   });
 
@@ -348,7 +359,8 @@ export async function createApp(options?: CreateAppOptions): Promise<{
       starBonusToken,
       githubUsername: check.githubUsername,
       starVerified: true,
-      boostedLimitPerMin: 60,
+      boostedLimitPerMin: 10,
+      boostedLimitPerDay: 150,
     });
   });
 
@@ -545,7 +557,7 @@ export async function createApp(options?: CreateAppOptions): Promise<{
           name: 'Auth Tiers & Leak Shield',
           status: 'ok',
           detail:
-            'Bearer token required (no unlogged usage) · 2/min (30/day) standard / 60/min GitHub star / Unlimited owner',
+            'Playground 2/min (10/day) · Bearer /search & /mcp: 2/min (30/day) std / 10/min (150/day) GitHub star / Unlimited owner',
         },
         {
           name: 'In-Memory TTL Cache',
@@ -593,8 +605,8 @@ export async function createApp(options?: CreateAppOptions): Promise<{
     }
   });
 
-  // Rich dashboard endpoint with routing trace and per-adapter stats
-  app.get('/api/search', requireAuthenticated, searchRateLimiter, async (req, res) => {
+  // Rich Playground & dashboard endpoint (unlogged Playground demo capped at 2/min & 10/day)
+  app.get('/api/search', playgroundRateLimiter, async (req, res) => {
     try {
       const identity = await resolveCallerIdentity(req);
       const params = parseSearchParams(req, identity.tier === 'owner');

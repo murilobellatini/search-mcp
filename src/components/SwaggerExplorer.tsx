@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Copy, Download, Play } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Copy, Download, KeyRound, Play, ShieldCheck } from 'lucide-react';
 
 interface OpenApiParameter {
   name: string;
@@ -131,7 +131,17 @@ function EndpointRow({
     const requestUrl = queryStr ? `${path}?${queryStr}` : path;
     const fullOriginUrl = `${window.location.origin}${requestUrl}`;
 
-    let curl = `curl -i "${fullOriginUrl}"`;
+    const requiresBearer =
+      path === '/search' ||
+      path === '/mcp' ||
+      path === '/sse' ||
+      path === '/api/tokens' ||
+      path === '/api/adapters/probe' ||
+      path === '/api/cache/clear';
+    const tokenForCurl = authToken || (requiresBearer ? '<YOUR_BEARER_TOKEN>' : '');
+    const authCurlFlag = tokenForCurl ? ` -H "Authorization: Bearer ${tokenForCurl}"` : '';
+
+    let curl = `curl -i${authCurlFlag} "${fullOriginUrl}"`;
     const fetchInit: RequestInit = {
       method: upperMethod,
       headers: {
@@ -153,9 +163,9 @@ function EndpointRow({
         'Content-Type': 'application/json',
       };
       fetchInit.body = requestBodyText;
-      curl = `curl -i -X POST "${fullOriginUrl}" -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -d '${requestBodyText.replace(/\s+/g, ' ')}'`;
+      curl = `curl -i -X POST "${fullOriginUrl}"${authCurlFlag} -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -d '${requestBodyText.replace(/\s+/g, ' ')}'`;
     } else if (isPost) {
-      curl = `curl -i -X POST "${fullOriginUrl}"`;
+      curl = `curl -i -X POST "${fullOriginUrl}"${authCurlFlag}`;
     }
 
     const started = performance.now();
@@ -438,9 +448,11 @@ function EndpointRow({
 
 export function SwaggerExplorer({
   authToken = null,
+  onNavigateConnect,
   onSearchRecorded,
 }: {
   authToken?: string | null;
+  onNavigateConnect?: () => void;
   onSearchRecorded?: (event: {
     query: string;
     routeType: 'auto' | 'wiki' | 'data' | 'news' | 'web';
@@ -452,6 +464,9 @@ export function SwaggerExplorer({
   const [spec, setSpec] = useState<OpenApiSpec | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [manualBearer, setManualBearer] = useState('');
+
+  const effectiveBearer = manualBearer.trim() || authToken || null;
 
   useEffect(() => {
     async function loadSpec() {
@@ -531,6 +546,63 @@ export function SwaggerExplorer({
             <span>Download /openapi.json</span>
           </a>
         </div>
+
+        {/* Swagger Authorize Bearer Bar */}
+        <div className="theme-surface-muted mt-5 flex flex-col gap-3 rounded-lg border border-slate-200 p-4 dark:border-slate-800 md:flex-row md:items-center md:justify-between">
+          <div className="flex items-start gap-2.5">
+            {effectiveBearer ? (
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-sky-400" />
+            )}
+            <div>
+              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                Authorize · Bearer Token (
+                {manualBearer.trim()
+                  ? 'Custom Bearer active'
+                  : authToken
+                    ? 'Signed-in session active'
+                    : 'Required for /search & /mcp'}
+                )
+              </div>
+              <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                Paste your <code className="font-mono">smcp_…</code> token below to test protected routes, or{' '}
+                {onNavigateConnect ? (
+                  <button
+                    type="button"
+                    onClick={onNavigateConnect}
+                    className="font-medium text-blue-700 underline underline-offset-2 hover:text-blue-800 dark:text-sky-400"
+                  >
+                    generate one on Connect your AI
+                  </button>
+                ) : (
+                  'generate one on Connect your AI'
+                )}
+                .
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 md:min-w-[340px]">
+            <input
+              type="text"
+              value={manualBearer}
+              onChange={(e) => setManualBearer(e.target.value)}
+              placeholder={authToken ? 'Using active login token (or paste smcp_...)' : 'Paste smcp_... Bearer token'}
+              aria-label="Swagger Bearer token"
+              className="h-9 flex-1 rounded-lg border border-slate-300 bg-white px-3 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            />
+            {manualBearer && (
+              <button
+                type="button"
+                onClick={() => setManualBearer('')}
+                className="h-9 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
       </section>
 
       {Array.from(operationsByTag.entries()).map(([tagName, ops]) => {
@@ -552,7 +624,7 @@ export function SwaggerExplorer({
                   method={entry.method}
                   operation={entry.operation}
                   defaultOpen={entry.path === '/search'}
-                  authToken={authToken}
+                  authToken={effectiveBearer}
                   onSearchRecorded={onSearchRecorded}
                 />
               ))}

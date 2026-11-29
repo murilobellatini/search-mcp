@@ -6,7 +6,11 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { createApp } from '../../server.ts';
-import { STANDARD_LIMIT_EXCEEDED_MESSAGE } from './authAndRateLimit.ts';
+import {
+  PLAYGROUND_LIMIT_EXCEEDED_MESSAGE,
+  STANDARD_LIMIT_EXCEEDED_MESSAGE,
+  STARRED_LIMIT_EXCEEDED_MESSAGE,
+} from './authAndRateLimit.ts';
 import { clearSearchCache } from './searchRouter.ts';
 
 interface TestServerHandle {
@@ -160,17 +164,18 @@ afterAll(() => {
   tempDirs = [];
 });
 
-describe('R0. Setup, Auth Required & Owner Isolation', () => {
-  it('blocks all unlogged usage on /search, /api/search, /mcp, /sse, /messages with 401', async () => {
+describe('R0. Setup, Auth Required, Playground Demo & Owner Isolation', () => {
+  it('blocks unlogged AI/API calls on /search, /mcp, /sse, /messages with 401 while allowing Playground /api/search at 2/min · 10/day', async () => {
     const dataDir = createTempDataDir();
+    let nowMs = Date.UTC(2026, 10, 29, 23, 0, 0);
     const srv = await startEphemeralServer({
       dataDir,
+      now: () => nowMs,
       verifyGoogleIdToken: makeFakeVerifier(),
     });
 
     try {
       expect((await originalFetch(`${srv.baseUrl}/search?q=Alan+Turing`)).status).toBe(401);
-      expect((await originalFetch(`${srv.baseUrl}/api/search?q=Alan+Turing`)).status).toBe(401);
 
       const mcpInit = await originalFetch(`${srv.baseUrl}/mcp`, {
         method: 'POST',
@@ -200,25 +205,69 @@ describe('R0. Setup, Auth Required & Owner Isolation', () => {
       expect((await originalFetch(`${srv.baseUrl}/sse`)).status).toBe(401);
       expect((await originalFetch(`${srv.baseUrl}/messages?sessionId=x`, { method: 'POST' })).status).toBe(401);
 
-      // Auth status advertises bearerRequired and 0 anonymous allowance
+      // Auth status advertises bearerRequired, Playground 2/min · 10/day, Standard 2/min · 30/day, Star 10/min · 150/day, Owner Unlimited
       const statusJson = (await (
         await originalFetch(`${srv.baseUrl}/api/auth/status`)
       ).json()) as {
         bearerRequired: boolean;
         limits: {
+          anonymousPlaygroundPerMin: number;
+          anonymousPlaygroundPerDay: number;
           anonymousPerMin: number;
           userPerMin: number;
           userPerDay: number;
           userStarredPerMin: number;
+          userStarredPerDay: number;
           ownerUnlimited: boolean;
         };
       };
       expect(statusJson.bearerRequired).toBe(true);
+      expect(statusJson.limits.anonymousPlaygroundPerMin).toBe(2);
+      expect(statusJson.limits.anonymousPlaygroundPerDay).toBe(10);
       expect(statusJson.limits.anonymousPerMin).toBe(0);
       expect(statusJson.limits.userPerMin).toBe(2);
       expect(statusJson.limits.userPerDay).toBe(30);
-      expect(statusJson.limits.userStarredPerMin).toBe(60);
+      expect(statusJson.limits.userStarredPerMin).toBe(10);
+      expect(statusJson.limits.userStarredPerDay).toBe(150);
       expect(statusJson.limits.ownerUnlimited).toBe(true);
+
+      // Unlogged Playground /api/search allows 2/min rolling & 10/day UTC per IP
+      const pg1 = await originalFetch(`${srv.baseUrl}/api/search?q=Alan+Turing`);
+      expect(pg1.status).toBe(200);
+      expect(pg1.headers.get('X-RateLimit-Limit')).toBe('2');
+      expect(pg1.headers.get('X-RateLimit-Daily-Limit')).toBe('10');
+      expect(pg1.headers.get('X-RateLimit-Remaining')).toBe('1');
+      expect(pg1.headers.get('X-RateLimit-Daily-Remaining')).toBe('9');
+
+      const pg2 = await originalFetch(`${srv.baseUrl}/api/search?q=Alan+Turing`);
+      expect(pg2.status).toBe(200);
+      expect(pg2.headers.get('X-RateLimit-Remaining')).toBe('0');
+      expect(pg2.headers.get('X-RateLimit-Daily-Remaining')).toBe('8');
+
+      // 3rd request inside 60s blocked
+      const pgBlockedMin = await originalFetch(`${srv.baseUrl}/api/search?q=Alan+Turing`);
+      expect(pgBlockedMin.status).toBe(429);
+      const minJson = (await pgBlockedMin.json()) as { error?: string };
+      expect(minJson.error).toBe(PLAYGROUND_LIMIT_EXCEEDED_MESSAGE);
+
+      // Consume remaining 8 daily Playground requests (total 10/day)
+      for (let i = 3; i <= 10; i += 1) {
+        nowMs += 61_000;
+        const okRes = await originalFetch(`${srv.baseUrl}/api/search?q=Alan+Turing`);
+        expect(okRes.status).toBe(200);
+        expect(okRes.headers.get('X-RateLimit-Daily-Remaining')).toBe(String(10 - i));
+      }
+
+      // 11th request on same UTC day hits daily limit even after waiting 61s
+      nowMs += 61_000;
+      const pgBlockedDay = await originalFetch(`${srv.baseUrl}/api/search?q=Alan+Turing`);
+      expect(pgBlockedDay.status).toBe(429);
+
+      // Advance past 00:00 UTC -> resets to 10/day
+      nowMs = Date.UTC(2026, 10, 30, 0, 0, 5);
+      const pgNextDay = await originalFetch(`${srv.baseUrl}/api/search?q=Alan+Turing`);
+      expect(pgNextDay.status).toBe(200);
+      expect(pgNextDay.headers.get('X-RateLimit-Daily-Remaining')).toBe('9');
     } finally {
       await srv.close();
     }
@@ -313,8 +362,8 @@ describe('R0. Setup, Auth Required & Owner Isolation', () => {
       const { token: ownerSmcp } = (await mintRes.json()) as { token: string };
       expect(ownerSmcp.startsWith('smcp_')).toBe(true);
 
-      // Owner smcp_ token enjoys unlimited search/MCP usage (5+ rapid calls) while blocked on owner routes
-      for (let i = 0; i < 5; i += 1) {
+      // Owner smcp_ token enjoys unlimited search/MCP usage (15+ rapid calls, well past starred 10/min cap)
+      for (let i = 0; i < 15; i += 1) {
         const res = await originalFetch(`${srv.baseUrl}/search?q=Alan+Turing`, {
           headers: { Authorization: `Bearer ${ownerSmcp}` },
         });
@@ -516,8 +565,8 @@ describe('R2. Standard Authenticated Cap (2/min rolling & 30/day UTC)', () => {
   });
 });
 
-describe('R3. Personal Tokens & GitHub Star Bonus Lifecycle', () => {
-  it('persists hashed tokens and star bonus across restart, boosts REST to 60/min & MCP to 75/min, rejects revoked tokens with 403, and supports owner star audit', async () => {
+describe('R3. Personal Tokens & GitHub Star Bonus Lifecycle (10/min & 150/day)', () => {
+  it('persists hashed tokens and star bonus across restart, enforces 10/min & 150/day shared REST/MCP cap, rejects revoked tokens with 403, and supports owner star audit', async () => {
     const dataDir = createTempDataDir();
     let nowMs = Date.UTC(2026, 10, 29, 15, 0, 0);
 
@@ -579,7 +628,7 @@ describe('R3. Personal Tokens & GitHub Star Bonus Lifecycle', () => {
       });
       expect(failStarRes.status).toBe(400);
 
-      // Stargazer GitHub user unlocks 60/min REST & 75/min MCP
+      // Stargazer GitHub user unlocks 10/min & 150/day shared across REST & MCP
       const starRes = await originalFetch(`${srv.baseUrl}/api/auth/verify-star`, {
         method: 'POST',
         headers: {
@@ -589,32 +638,12 @@ describe('R3. Personal Tokens & GitHub Star Bonus Lifecycle', () => {
         body: JSON.stringify({ githubUsername: 'stargazer42' }),
       });
       expect(starRes.status).toBe(200);
-
-      nowMs += 5_000;
-      const restStarred = await originalFetch(`${srv.baseUrl}/search?q=Alan+Turing`, {
-        headers: { Authorization: `Bearer ${token1}` },
-      });
-      expect(restStarred.status).toBe(200);
-      expect(restStarred.headers.get('X-Access-Tier')).toBe('user-starred');
-      expect(restStarred.headers.get('X-RateLimit-Limit')).toBe('60');
-
-      nowMs += 5_000;
-      const mcpStarred = await originalFetch(`${srv.baseUrl}/mcp`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token1}`,
-          'Content-Type': 'application/json',
-          Accept: 'application/json, text/event-stream',
-        },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'tools/call',
-          params: { name: 'search_knowledge', arguments: { q: 'Alan Turing' } },
-        }),
-      });
-      expect(mcpStarred.status).toBe(200);
-      expect(mcpStarred.headers.get('X-RateLimit-Limit')).toBe('75');
+      const starPayload = (await starRes.json()) as {
+        boostedLimitPerMin: number;
+        boostedLimitPerDay: number;
+      };
+      expect(starPayload.boostedLimitPerMin).toBe(10);
+      expect(starPayload.boostedLimitPerDay).toBe(150);
 
       // Replace token -> old token1 immediately rejected with 403
       const replaceRes = await originalFetch(`${srv.baseUrl}/api/tokens`, {
@@ -640,12 +669,71 @@ describe('R3. Personal Tokens & GitHub Star Bonus Lifecycle', () => {
       verifyGoogleIdToken: makeFakeVerifier(),
     });
     try {
-      const persistedSearch = await originalFetch(`${srv.baseUrl}/search?q=Alan+Turing`, {
+      // 9 REST searches + 1 MCP tools/call = 10 requests in 1 minute (all 200)
+      for (let i = 1; i <= 9; i += 1) {
+        const res = await originalFetch(`${srv.baseUrl}/search?q=Alan+Turing`, {
+          headers: { Authorization: `Bearer ${token2}` },
+        });
+        expect(res.status).toBe(200);
+        expect(res.headers.get('X-Access-Tier')).toBe('user-starred');
+        expect(res.headers.get('X-RateLimit-Limit')).toBe('10');
+        expect(res.headers.get('X-RateLimit-Daily-Limit')).toBe('150');
+        expect(res.headers.get('X-RateLimit-Remaining')).toBe(String(10 - i));
+      }
+
+      const tenthMcp = await originalFetch(`${srv.baseUrl}/mcp`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token2}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 10,
+          method: 'tools/call',
+          params: { name: 'search_knowledge', arguments: { q: 'Alan Turing' } },
+        }),
+      });
+      expect(tenthMcp.status).toBe(200);
+      expect(tenthMcp.headers.get('X-RateLimit-Remaining')).toBe('0');
+      expect(tenthMcp.headers.get('X-RateLimit-Daily-Remaining')).toBe('140');
+
+      // 11th request in same minute hits 429
+      const eleventhBlocked = await originalFetch(`${srv.baseUrl}/search?q=Alan+Turing`, {
         headers: { Authorization: `Bearer ${token2}` },
       });
-      expect(persistedSearch.status).toBe(200);
-      expect(persistedSearch.headers.get('X-Access-Tier')).toBe('user-starred');
-      expect(persistedSearch.headers.get('X-RateLimit-Limit')).toBe('60');
+      expect(eleventhBlocked.status).toBe(429);
+      const eleventhJson = (await eleventhBlocked.json()) as { error?: string };
+      expect(eleventhJson.error).toBe(STARRED_LIMIT_EXCEEDED_MESSAGE);
+
+      // Drain remaining 140 daily requests cleanly in batches of 10 per 61s -> total 150
+      for (let batch = 0; batch < 14; batch += 1) {
+        nowMs += 61_000;
+        for (let k = 0; k < 10; k += 1) {
+          const okRes = await originalFetch(`${srv.baseUrl}/search?q=Alan+Turing`, {
+            headers: { Authorization: `Bearer ${token2}` },
+          });
+          expect(okRes.status).toBe(200);
+        }
+      }
+
+      // 151st request on same UTC day blocked even after advancing 61s
+      nowMs += 61_000;
+      const dailyBlocked = await originalFetch(`${srv.baseUrl}/search?q=Alan+Turing`, {
+        headers: { Authorization: `Bearer ${token2}` },
+      });
+      expect(dailyBlocked.status).toBe(429);
+      const dailyJson = (await dailyBlocked.json()) as { error?: string };
+      expect(dailyJson.error).toBe(STARRED_LIMIT_EXCEEDED_MESSAGE);
+
+      // Advance past 00:00 UTC -> resets back to 150/day
+      nowMs = Date.UTC(2026, 10, 30, 0, 0, 5);
+      const nextDayRes = await originalFetch(`${srv.baseUrl}/search?q=Alan+Turing`, {
+        headers: { Authorization: `Bearer ${token2}` },
+      });
+      expect(nextDayRes.status).toBe(200);
+      expect(nextDayRes.headers.get('X-RateLimit-Daily-Remaining')).toBe('149');
 
       // Owner inspects star grants & live checks GitHub user
       const grantsRes = await originalFetch(`${srv.baseUrl}/api/admin/star-grants`, {
@@ -667,7 +755,7 @@ describe('R3. Personal Tokens & GitHub Star Bonus Lifecycle', () => {
       });
       expect(checkStarRes.status).toBe(200);
 
-      // Owner revokes star grant -> token2 drops back to 2/min standard
+      // Owner revokes star grant -> token2 drops back to 2/min · 30/day standard
       const revokeGrantRes = await originalFetch(
         `${srv.baseUrl}/api/admin/star-grants/uid-user-123`,
         {

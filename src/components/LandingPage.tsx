@@ -118,10 +118,6 @@ export function LandingPage({
   }, []);
 
   async function executeQuickSearch(q: string, t: SearchRouteType) {
-    if (lockedForAnonymous) {
-      onRequestSignIn?.();
-      return;
-    }
     const trimmed = q.trim();
     if (!trimmed) return;
     setLoading(true);
@@ -199,11 +195,13 @@ export function LandingPage({
         ? routeType
         : null;
 
-  const stdMinLim = liveQuota?.limit ?? guestQuota?.minuteLimit ?? 2;
-  const stdMinRem = liveQuota?.remaining ?? guestQuota?.minuteRemaining ?? 2;
+  const defaultMinLim = accessTier === 'anonymous' ? 2 : starVerified ? 10 : 2;
+  const defaultDayLim = accessTier === 'anonymous' ? 10 : starVerified ? 150 : 30;
+  const stdMinLim = liveQuota?.limit ?? guestQuota?.minuteLimit ?? defaultMinLim;
+  const stdMinRem = liveQuota?.remaining ?? guestQuota?.minuteRemaining ?? stdMinLim;
   const stdMinReset = liveQuota?.minuteResetAt ?? guestQuota?.minuteResetAt ?? null;
-  const stdDayLim = liveQuota?.dailyLimit ?? guestQuota?.dailyLimit ?? 30;
-  const stdDayRem = liveQuota?.dailyRemaining ?? guestQuota?.dailyRemaining ?? 30;
+  const stdDayLim = liveQuota?.dailyLimit ?? guestQuota?.dailyLimit ?? defaultDayLim;
+  const stdDayRem = liveQuota?.dailyRemaining ?? guestQuota?.dailyRemaining ?? stdDayLim;
   const stdDayReset = liveQuota?.dailyResetAt ?? guestQuota?.dailyResetAt ?? null;
 
   return (
@@ -288,28 +286,27 @@ export function LandingPage({
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
             {accessTier === 'anonymous' ? (
               <>
-                <span className="font-mono text-[11px] text-slate-600 dark:text-slate-300">
-                  Bearer token required · No unlogged access
+                <span className="font-mono tabular-nums text-[11px] text-slate-600 dark:text-slate-300">
+                  Playground: {stdMinRem}/{stdMinLim} min · {stdDayRem}/{stdDayLim} today (resets {formatUtcTime(stdDayReset)})
                 </span>
-                {onRequestSignIn && (
-                  <button
-                    type="button"
-                    onClick={onRequestSignIn}
-                    className="font-medium text-blue-700 underline decoration-blue-300 underline-offset-2 hover:text-blue-800 dark:text-sky-400 dark:decoration-sky-700"
-                  >
-                    Sign in (2/min · 30/day)
-                  </button>
-                )}
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('connect')}
+                  className="font-medium text-blue-700 underline decoration-blue-300 underline-offset-2 hover:text-blue-800 dark:text-sky-400 dark:decoration-sky-700"
+                >
+                  Get Bearer token for AI
+                </button>
               </>
             ) : accessTier === 'owner' ? (
               <span className="font-medium text-emerald-700 dark:text-emerald-400">
                 Owner · Unlimited{userUsage ? ` · ${userUsage.dailyCount} today` : ''}
               </span>
             ) : starVerified ? (
-              <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-400">
+              <span className="inline-flex items-center gap-1 font-mono tabular-nums text-[11px] font-medium text-amber-700 dark:text-amber-400">
                 <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
                 <span>
-                  Star Bonus · 60/min{userUsage ? ` · ${userUsage.dailyCount} today` : ''}
+                  Star Bonus · {stdMinRem}/{stdMinLim} min · {stdDayRem}/{stdDayLim} today
                 </span>
               </span>
             ) : (
@@ -327,7 +324,7 @@ export function LandingPage({
                       className="inline-flex items-center gap-1 font-medium text-amber-700 underline decoration-amber-300 underline-offset-2 hover:text-amber-800 dark:text-amber-400 dark:decoration-amber-700"
                     >
                       <Star className="h-3 w-3" />
-                      <span>Star repo for 60/min</span>
+                      <span>Star repo for 10/min · 150/day</span>
                     </button>
                   </>
                 )}
@@ -547,26 +544,10 @@ export function LandingPage({
         >
           <div>
             <div className="text-sm font-semibold text-slate-900 dark:text-white">
-              Playground
+              Try Playground
             </div>
             <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Inspect routes &amp; raw JSON
-            </div>
-          </div>
-          <ArrowRight className="h-4 w-4 shrink-0 text-blue-600 dark:text-sky-400" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('swagger')}
-          className="flex items-center justify-between gap-3 p-4 text-left transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40 sm:p-5"
-        >
-          <div>
-            <div className="text-sm font-semibold text-slate-900 dark:text-white">
-              Open Swagger
-            </div>
-            <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Interactive OpenAPI 3.1 spec
+              Free demo (2/min · 10/day) &amp; route inspector
             </div>
           </div>
           <ArrowRight className="h-4 w-4 shrink-0 text-blue-600 dark:text-sky-400" />
@@ -582,7 +563,23 @@ export function LandingPage({
               Connect your AI
             </div>
             <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Personal tokens &amp; Claude, Cursor, Replit snippets
+              Sign in to generate Bearer token · Claude, Cursor, Replit
+            </div>
+          </div>
+          <ArrowRight className="h-4 w-4 shrink-0 text-blue-600 dark:text-sky-400" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('swagger')}
+          className="flex items-center justify-between gap-3 p-4 text-left transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40 sm:p-5"
+        >
+          <div>
+            <div className="text-sm font-semibold text-slate-900 dark:text-white">
+              Open Swagger
+            </div>
+            <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Authorize Bearer &amp; test OpenAPI 3.1 endpoints
             </div>
           </div>
           <ArrowRight className="h-4 w-4 shrink-0 text-blue-600 dark:text-sky-400" />

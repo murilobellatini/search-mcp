@@ -6,9 +6,10 @@ Open-source search router and Human-in-the-Loop Model Context Protocol (MCP) ser
 
 ## Rate Limits & Personal Tokens
 
-- Bearer token required: Unlogged usage is disabled. Sign in with Google on **Connect your AI** to mint a persistent personal `smcp_` Bearer token (`POST /api/tokens`).
+- Playground demo (`GET /api/search`): Allowed without login at a low cap of 2 requests/min and 10/day per IP.
+- External AI & REST (`GET /search`, `POST /mcp`, `GET /sse`, `POST /messages`): Strictly require an `Authorization: Bearer` token (returns 401 without one). Sign in on **Connect your AI** to mint a persistent personal `smcp_` Bearer token (`POST /api/tokens`).
 - Standard authenticated tier: 2 search requests per rolling minute and 30 per day (resets at 00:00 UTC), shared across `GET /search`, `GET /api/search`, and MCP `tools/call`. Discovery calls (`initialize`, `tools/list`) still require Bearer auth but do not consume search quota.
-- GitHub Star Bonus: Star `murilobellatini/search-mcp` and verify your handle (`POST /api/auth/verify-star`) to unlock 60/min REST and 75/min MCP extra usage (persisted to your `smcp_` token).
+- GitHub Star Bonus: Star `murilobellatini/search-mcp` and verify your handle (`POST /api/auth/verify-star`) to unlock 10 requests/min and 150/day extra usage (persisted to your `smcp_` token).
 - Owner tier: Unlimited searches & MCP calls (owner personal tokens stay strictly at user tier for owner admin route authorization while keeping unlimited search/MCP rate limits).
 
 ## Human-in-the-Loop Compliance (Default)

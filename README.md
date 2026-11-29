@@ -12,16 +12,16 @@ Zero API keys. Zero HTML scraping. Human-in-the-Loop by default. Skip $4–$15 p
 
 ## Usage Quotas & Personal Tokens
 
-All search and MCP endpoints require authentication (`Authorization: Bearer <token>` or browser Google Sign-In) — **unlogged usage is disabled**.
+External AI & API endpoints (`GET /search`, `POST /mcp`, `GET /sse`, `POST /messages`) require an `Authorization: Bearer <token>` — unlogged requests receive HTTP `401`. The in-browser **Playground** (`GET /api/search`) stays open for low-volume testing.
 
 | Tier | Limit | Unlock |
 |---|---|---|
-| Unlogged (anonymous) | `0 searches (HTTP 401)` | Sign in with Google on **Connect your AI** to mint a free `smcp_` Bearer token |
+| Unlogged Playground | `2 / min · 10 / day` (`/api/search` only; `/search` & `/mcp` blocked `401`) | Open Overview / Playground without signing in |
 | Standard Bearer Token | `2 / min · 30 / day` (UTC reset) | Signed-in Google user or `smcp_...` Bearer token (shared across REST & MCP `tools/call`; `initialize` & `tools/list` do not consume search quota) |
-| Star Repo Bonus | `60 / min` search · `75 / min` MCP | Sign in + star `murilobellatini/search-mcp` and verify your GitHub username |
+| Star Repo Bonus | `10 / min · 150 / day` | Sign in + star `murilobellatini/search-mcp` and verify your GitHub username |
 | Project Owner | `Unlimited` | Verified owner Google account, `ACCESS_PASSWORD`, or `MCP_AUTH_TOKEN` (owner's `smcp_` token gets unlimited search/MCP usage while staying non-owner on admin routes) |
 
-Personal `smcp_...` tokens are created in **Connect your AI** (`POST /api/tokens`), shown once, and persisted as SHA-256 hashes under gitignored `DATA_DIR` (`./data`) so they survive server restarts. One active token per user, and your verified repo star automatically unlocks `60/min` (`75/min` MCP) on your token.
+Personal `smcp_...` tokens are created in **Connect your AI** (`POST /api/tokens`), shown once, and persisted as SHA-256 hashes under gitignored `DATA_DIR` (`./data`) so they survive server restarts. One active token per user, and your verified repo star automatically unlocks `10/min & 150/day` on your token.
 
 ## Knowledge Groups
 
@@ -97,8 +97,8 @@ PORT=8000 npm start
 | `GET /search?q=<query>&type=<auto\|wiki\|data\|news\|web>` | Normalized JSON search array |
 | `POST /mcp` | MCP Streamable HTTP (`tools`, `resources`, `prompts`) |
 | `GET /sse` & `POST /messages` | Legacy MCP SSE transport |
-| `POST / GET / DELETE /api/tokens` | Manage your personal `smcp_` Bearer token (Google Sign-In required) |
-| `POST /api/auth/verify-star` | Verify GitHub star on `murilobellatini/search-mcp` for 60/min quota |
+| `POST / GET / DELETE /api/tokens` | Manage your personal `smcp_` Bearer token (Direct Sign-In required) |
+| `POST /api/auth/verify-star` | Verify GitHub star on `murilobellatini/search-mcp` for 10/min · 150/day quota |
 | `GET /openapi.json` | OpenAPI 3.1.0 specification (Swagger UI v1.1.0) |
 | `GET /api/metrics` | Live aggregate metrics (recent queries restricted to owner) |
 | `GET /api/health-report` | Local readiness check (`?deep=true` owner-only) |

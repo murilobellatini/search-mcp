@@ -146,8 +146,8 @@ export function PersonalTokenSection({
     accessTier === 'owner'
       ? 'Unlimited owner search & MCP rate (owner admin routes still require direct sign-in).'
       : starVerified
-        ? 'Starred rate active: 60/min REST & 75/min MCP.'
-        : 'Standard rate: 2/min & 30/day (star murilobellatini/search-mcp for 60/min REST & 75/min MCP). Stored as SHA-256 hash.';
+        ? 'Starred rate active: 10/min & 150/day across REST & MCP.'
+        : 'Standard rate: 2/min & 30/day (star murilobellatini/search-mcp for 10/min & 150/day). Stored as SHA-256 hash.';
 
   if (!authToken || !canManageToken) {
     return (
@@ -159,8 +159,7 @@ export function PersonalTokenSection({
               <span>Personal Bearer Token (smcp_…)</span>
             </div>
             <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
-              Unlogged usage is disabled. Sign in with Google (or server owner passcode) to generate your{' '}
-              <code className="font-mono">smcp_</code> Bearer token.
+              Connecting your AI requires an <code className="font-mono">smcp_</code> Bearer token (2/min · 30/day std, or 10/min · 150/day with GitHub star; Playground stays open at 2/min · 10/day).
             </p>
           </div>
           {onRequestSignIn && (

@@ -274,7 +274,7 @@ export function ConnectAiGuide({
               Connect your AI
             </h1>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-              Pick your AI client below, create your required personal Bearer token, and paste the snippet in.
+              Sign in below to generate your <code className="font-mono">smcp_</code> Bearer token, then paste the 1-line snippet into your AI client.
             </p>
           </div>
 

@@ -201,7 +201,7 @@ export function SetupHealthExport({
       if (res.ok && json.starred) {
         setHandleCheckResult({
           starred: true,
-          message: `@${json.githubUsername} has starred murilobellatini/search-mcp (eligible for 60/min REST & 75/min MCP).`,
+          message: `@${json.githubUsername} has starred murilobellatini/search-mcp (eligible for 10/min & 150/day).`,
         });
       } else {
         setHandleCheckResult({
@@ -481,7 +481,7 @@ export function SetupHealthExport({
                   <span>Bot Protection, Tiers &amp; Bearer Auth</span>
                 </span>
                 <span className="font-mono text-[11px]">
-                  Limits: 0 unlogged · {authStatus.limits?.userPerMin ?? 2}/min ({authStatus.limits?.userPerDay ?? 30}/day) std · {authStatus.limits?.userStarredPerMin ?? 60}/min starred · Unlimited owner
+                  Limits: {authStatus.limits?.anonymousPlaygroundPerMin ?? 2}/min ({authStatus.limits?.anonymousPlaygroundPerDay ?? 10}/day) playground · {authStatus.limits?.userPerMin ?? 2}/min ({authStatus.limits?.userPerDay ?? 30}/day) std · {authStatus.limits?.userStarredPerMin ?? 10}/min ({authStatus.limits?.userStarredPerDay ?? 150}/day) starred · Unlimited owner
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono text-[11px] tabular-nums">

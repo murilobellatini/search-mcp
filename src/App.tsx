@@ -77,15 +77,19 @@ export default function App() {
     starVerified: false,
     guestQuota: null,
     standardQuota: null,
+    playgroundQuota: null,
     bearerRequired: true,
     limits: {
+      anonymousPlaygroundPerMin: 2,
+      anonymousPlaygroundPerDay: 10,
       anonymousPerMin: 0,
       anonymousPerDay: 0,
       userPerMin: 2,
       userPerDay: 30,
       userMcpPerMin: 2,
-      userStarredPerMin: 60,
-      userStarredMcpPerMin: 75,
+      userStarredPerMin: 10,
+      userStarredPerDay: 150,
+      userStarredMcpPerMin: 10,
       ownerPerMin: null,
       ownerUnlimited: true,
     },
@@ -372,8 +376,44 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Single safe public primary CTA */}
-          <div className="shrink-0">
+          {/* Zone 3: Upper-right Login / Logged-in Icon + Connect your AI CTA */}
+          <div className="flex shrink-0 items-center gap-2">
+            {isSignedIn ? (
+              <button
+                type="button"
+                onClick={() => setShowAuthModal((prev) => !prev)}
+                title={signedInEmail ? `Signed in as ${signedInEmail}` : 'Account & Bearer Token'}
+                aria-label="Account & Bearer Token"
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
+                  effectiveTier === 'owner'
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950'
+                    : starVerified
+                      ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-950'
+                      : 'border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-sky-300 dark:hover:bg-blue-950'
+                }`}
+              >
+                {effectiveTier === 'owner' ? (
+                  <Crown className="h-3.5 w-3.5" />
+                ) : starVerified ? (
+                  <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
+                ) : (
+                  <UserCheck className="h-3.5 w-3.5" />
+                )}
+                <span className="hidden sm:inline">
+                  {effectiveTier === 'owner' ? 'Owner' : signedInEmail ? signedInEmail.split('@')[0] : 'Account'}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowAuthModal((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>Sign in</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => handleNavigate('connect')}
@@ -433,7 +473,7 @@ export default function App() {
               <span>
                 {signedInEmail ? `${signedInEmail} · ` : ''}
                 {starVerified
-                  ? `Star Bonus (${authStatus.limits?.userStarredPerMin ?? 60}/min)`
+                  ? `Star Bonus (${authStatus.limits?.userStarredPerMin ?? 10}/min · ${authStatus.limits?.userStarredPerDay ?? 150}/day)`
                   : `Standard (${authStatus.limits?.userPerMin ?? 2}/min · ${authStatus.limits?.userPerDay ?? 30}/day)`}
                 {userUsage ? ` · ${userUsage.dailyCount} today` : ''}
               </span>
@@ -442,7 +482,7 @@ export default function App() {
             <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
               <ShieldCheck className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
               <span>
-                Bearer token required · Sign in ({authStatus.limits?.userPerMin ?? 2}/min · {authStatus.limits?.userPerDay ?? 30}/day) or star repo ({authStatus.limits?.userStarredPerMin ?? 60}/min)
+                Playground demo ({authStatus.limits?.anonymousPlaygroundPerMin ?? 2}/min · {authStatus.limits?.anonymousPlaygroundPerDay ?? 10}/day) · Sign in for Bearer token ({authStatus.limits?.userPerMin ?? 2}/min std · {authStatus.limits?.userStarredPerMin ?? 10}/min · {authStatus.limits?.userStarredPerDay ?? 150}/day star)
               </span>
             </span>
           )}
@@ -561,9 +601,13 @@ export default function App() {
                 verifiedGithubHandle={verifiedGithubHandle ?? authStatus.githubUsername ?? null}
                 onVerifyStar={handleVerifyGithubStar}
                 userUsage={userUsage}
-                guestQuota={authStatus.standardQuota ?? authStatus.guestQuota}
+                guestQuota={
+                  effectiveTier === 'anonymous'
+                    ? authStatus.playgroundQuota ?? authStatus.guestQuota
+                    : authStatus.standardQuota ?? authStatus.guestQuota
+                }
                 liveQuota={liveQuota}
-                lockedForAnonymous={!isSignedIn}
+                lockedForAnonymous={false}
                 onRequestSignIn={() => setShowAuthModal(true)}
                 onSearchRecorded={handleSearchRecorded}
                 onQuotaUpdate={setLiveQuota}
@@ -572,6 +616,7 @@ export default function App() {
             {activeTab === 'swagger' && (
               <SwaggerExplorer
                 authToken={effectiveAuthToken}
+                onNavigateConnect={() => handleNavigate('connect')}
                 onSearchRecorded={handleSearchRecorded}
               />
             )}
@@ -590,7 +635,7 @@ export default function App() {
                 canManageToken={canManageToken}
                 accessTier={effectiveTier}
                 starVerified={starVerified}
-                onRequestGoogleSignIn={() => void handleGoogleSignIn()}
+                onRequestGoogleSignIn={() => setShowAuthModal(true)}
               />
             )}
             {(activeTab === 'setup' || activeTab === 'mcp') && effectiveTier === 'owner' && (

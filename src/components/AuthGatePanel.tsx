@@ -36,14 +36,18 @@ export interface AuthStatusState {
   githubUsername?: string | null;
   guestQuota?: GuestQuotaInfo | null;
   standardQuota?: GuestQuotaInfo | null;
+  playgroundQuota?: GuestQuotaInfo | null;
   bearerRequired?: boolean;
   limits?: {
+    anonymousPlaygroundPerMin?: number;
+    anonymousPlaygroundPerDay?: number;
     anonymousPerMin: number;
     anonymousPerDay?: number;
     userPerMin: number;
     userPerDay?: number;
     userMcpPerMin?: number;
     userStarredPerMin?: number;
+    userStarredPerDay?: number;
     userStarredMcpPerMin?: number;
     ownerPerMin?: number | null;
     ownerUnlimited?: boolean;
@@ -112,10 +116,12 @@ export function AuthGatePanel({
   const [verifyingStar, setVerifyingStar] = useState(false);
   const [starError, setStarError] = useState<string | null>(null);
 
-  const anonLimit = authStatus.limits?.anonymousPerMin ?? 0;
+  const playgroundMinLimit = authStatus.limits?.anonymousPlaygroundPerMin ?? 2;
+  const playgroundDailyLimit = authStatus.limits?.anonymousPlaygroundPerDay ?? 10;
   const userMinLimit = authStatus.limits?.userPerMin ?? 2;
   const userDailyLimit = authStatus.limits?.userPerDay ?? 30;
-  const starLimit = authStatus.limits?.userStarredPerMin ?? 60;
+  const starLimit = authStatus.limits?.userStarredPerMin ?? 10;
+  const starDailyLimit = authStatus.limits?.userStarredPerDay ?? 150;
   const ownerUnlimited = authStatus.limits?.ownerUnlimited ?? true;
 
   const isVerified = currentTier === 'user' || currentTier === 'owner';
@@ -128,48 +134,55 @@ export function AuthGatePanel({
         ? starVerified
           ? starLimit
           : userMinLimit
-        : anonLimit;
+        : playgroundMinLimit;
+
+  const activeDailyCap =
+    currentTier === 'user'
+      ? starVerified
+        ? starDailyLimit
+        : userDailyLimit
+      : playgroundDailyLimit;
 
   const nextTierTarget =
     currentTier === 'anonymous'
-      ? userMinLimit
+      ? starLimit
       : currentTier === 'user' && !starVerified
         ? starLimit
         : starLimit;
 
   const nextTierLabel =
     currentTier === 'anonymous'
-      ? `Bearer / Standard (${userMinLimit}/min · ${userDailyLimit}/day)`
+      ? `Bearer Standard (${userMinLimit}/min · ${userDailyLimit}/day) & Star (${starLimit}/min · ${starDailyLimit}/day)`
       : currentTier === 'user' && !starVerified
-        ? `Repo Star Extra Usage (${starLimit}/min)`
+        ? `Repo Star Extra Usage (${starLimit}/min · ${starDailyLimit}/day)`
         : currentTier === 'owner'
           ? 'Owner Unlimited'
-          : 'Verified + Star Extra Usage';
+          : `Star Bonus (${starLimit}/min · ${starDailyLimit}/day)`;
 
   const progressPct =
-    currentTier === 'owner'
+    currentTier === 'owner' || starVerified
       ? 100
-      : nextTierTarget > 0
-        ? Math.min(100, Math.round((activeTierLimit / nextTierTarget) * 100))
-        : 0;
+      : currentTier === 'user'
+        ? Math.min(100, Math.round((userDailyLimit / starDailyLimit) * 100))
+        : Math.min(100, Math.round((playgroundDailyLimit / starDailyLimit) * 100));
   const deltaToNext = currentTier === 'owner' ? 0 : Math.max(0, nextTierTarget - activeTierLimit);
 
-  const activeQuotaSnapshot = authStatus.standardQuota ?? authStatus.guestQuota ?? null;
+  const activeQuotaSnapshot =
+    currentTier === 'anonymous'
+      ? authStatus.playgroundQuota ?? authStatus.guestQuota ?? null
+      : authStatus.standardQuota ?? authStatus.guestQuota ?? null;
 
   const effectiveMinuteLimit = liveQuota?.limit ?? activeTierLimit;
   const effectiveMinuteRemaining =
-    liveQuota?.remaining ??
-    (currentTier === 'user' && !starVerified
-      ? activeQuotaSnapshot?.minuteRemaining ?? userMinLimit
-      : activeTierLimit);
+    liveQuota?.remaining ?? activeQuotaSnapshot?.minuteRemaining ?? activeTierLimit;
   const windowUsed = Math.max(0, effectiveMinuteLimit - effectiveMinuteRemaining);
   const windowPct =
     effectiveMinuteLimit > 0 ? Math.min(100, Math.round((windowUsed / effectiveMinuteLimit) * 100)) : 0;
 
   const effectiveDailyLimit =
-    liveQuota?.dailyLimit ?? activeQuotaSnapshot?.dailyLimit ?? userDailyLimit;
+    liveQuota?.dailyLimit ?? activeQuotaSnapshot?.dailyLimit ?? activeDailyCap;
   const effectiveDailyRemaining =
-    liveQuota?.dailyRemaining ?? activeQuotaSnapshot?.dailyRemaining ?? userDailyLimit;
+    liveQuota?.dailyRemaining ?? activeQuotaSnapshot?.dailyRemaining ?? activeDailyCap;
   const dailyResetIso =
     liveQuota?.dailyResetAt ?? activeQuotaSnapshot?.dailyResetAt ?? null;
   const dailyUsed = Math.max(0, effectiveDailyLimit - effectiveDailyRemaining);
@@ -270,13 +283,13 @@ export function AuthGatePanel({
                 : requireOwnerOnly
                   ? 'Sign in with the owner Google account or env ACCESS_PASSWORD to view admin controls.'
                   : isVerified
-                    ? `Signed in as ${signedInEmail || 'Verified user'}. Standard limit is ${userMinLimit}/min & ${userDailyLimit}/day; star our repo for ${starLimit}/min extra usage.`
-                    : `Unlogged search is disabled. Sign in with Google to get a Bearer token (${userMinLimit}/min · ${userDailyLimit}/day), or ${starLimit}/min after starring our repo.`)}
+                    ? `Signed in as ${signedInEmail || 'Verified user'}. Standard limit is ${userMinLimit}/min & ${userDailyLimit}/day; star murilobellatini/search-mcp for ${starLimit}/min & ${starDailyLimit}/day.`
+                    : `Playground demo works unlogged (${playgroundMinLimit}/min · ${playgroundDailyLimit}/day). Sign in to mint an smcp_ Bearer token for AI/MCP (${userMinLimit}/min · ${userDailyLimit}/day, or ${starLimit}/min · ${starDailyLimit}/day after starring our repo).`)}
           </p>
         </div>
       </div>
 
-      {/* Visual Differentiation: Unlogged vs Bearer / Starred Side-by-Side */}
+      {/* Visual Differentiation: Unlogged Playground vs Bearer / Starred Side-by-Side */}
       <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div
           className={`rounded-lg border p-3.5 transition-colors ${
@@ -291,14 +304,14 @@ export function AuthGatePanel({
               <span>Unlogged</span>
             </span>
             <span className="font-mono text-[11px] font-medium text-slate-600 dark:text-slate-400">
-              {!isVerified ? 'Blocked (401)' : 'Disabled'}
+              {!isVerified ? 'Playground only' : 'Demo only'}
             </span>
           </div>
           <div className="mt-2 font-mono text-base font-semibold tabular-nums text-slate-900 dark:text-white">
-            0 searches
+            {playgroundMinLimit}/min · {playgroundDailyLimit}/day
           </div>
           <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-            Bearer token or sign-in required
+            /search &amp; /mcp blocked (401) without Bearer
           </div>
         </div>
 
@@ -341,11 +354,11 @@ export function AuthGatePanel({
                 ? 'Unlimited'
                 : 'Unlimited'
               : starVerified
-                ? `${starLimit} / min`
+                ? `${starLimit}/min · ${starDailyLimit}/day`
                 : `${userMinLimit}/min · ${userDailyLimit}/day`}
           </div>
           <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
-            Bearer ({userMinLimit}/min · {userDailyLimit}/day) · +Star ({starLimit}/min)
+            Bearer ({userMinLimit}/min · {userDailyLimit}/day) · +Star ({starLimit}/min · {starDailyLimit}/day)
           </div>
         </div>
       </div>
@@ -359,7 +372,7 @@ export function AuthGatePanel({
           <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
             {currentTier === 'owner'
               ? 'Unlimited (100%)'
-              : `${activeTierLimit} / ${nextTierTarget} req/min (${progressPct}%)`}
+              : `${activeDailyCap} / ${starDailyLimit} day cap (${progressPct}%)`}
           </span>
         </div>
 
@@ -367,8 +380,8 @@ export function AuthGatePanel({
           role="progressbar"
           aria-label="Progress toward next tier limit"
           aria-valuemin={0}
-          aria-valuemax={nextTierTarget}
-          aria-valuenow={activeTierLimit}
+          aria-valuemax={starDailyLimit}
+          aria-valuenow={currentTier === 'owner' ? starDailyLimit : activeDailyCap}
           className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
         >
           <div
@@ -385,16 +398,18 @@ export function AuthGatePanel({
 
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
           <span>
-            {deltaToNext > 0
-              ? `${deltaToNext} more req/min available on ${nextTierLabel}`
-              : `${nextTierLabel} active`}
+            {currentTier === 'anonymous'
+              ? 'Sign in for Bearer token (30/day) & star repo for 150/day'
+              : deltaToNext > 0
+                ? `+${starDailyLimit - userDailyLimit}/day available by starring murilobellatini/search-mcp`
+                : `${nextTierLabel} active`}
           </span>
           <span className="font-mono tabular-nums">
-            0 → {userMinLimit} ({userDailyLimit}/day) → {starLimit} (star) → Unlimited (owner)
+            {playgroundDailyLimit}/day → {userDailyLimit}/day → {starLimit}/min ({starDailyLimit}/day) → Unlimited
           </span>
         </div>
 
-        {currentTier === 'user' && (liveQuota || activeQuotaSnapshot) && (
+        {currentTier !== 'owner' && (liveQuota || activeQuotaSnapshot) && (
           <div className="mt-3 space-y-2.5 border-t border-slate-200/80 pt-3 dark:border-slate-700/80">
             <div>
               <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400">
@@ -420,24 +435,26 @@ export function AuthGatePanel({
               </div>
             </div>
 
-            {!starVerified && (
-              <div>
-                <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400">
-                  <span>Daily cap (resets {formatUtcTime(dailyResetIso)})</span>
-                  <span className="font-mono tabular-nums">
-                    {effectiveDailyRemaining} / {effectiveDailyLimit} left today
-                  </span>
-                </div>
-                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-                  <div
-                    className={`h-full rounded-full transition-all duration-200 ${
-                      dailyPct >= 80 ? 'bg-amber-500' : 'bg-blue-600 dark:bg-sky-400'
-                    }`}
-                    style={{ width: `${dailyPct}%` }}
-                  />
-                </div>
+            <div>
+              <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400">
+                <span>Daily cap (resets {formatUtcTime(dailyResetIso)})</span>
+                <span className="font-mono tabular-nums">
+                  {effectiveDailyRemaining} / {effectiveDailyLimit} left today
+                </span>
               </div>
-            )}
+              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                <div
+                  className={`h-full rounded-full transition-all duration-200 ${
+                    dailyPct >= 80
+                      ? 'bg-amber-500'
+                      : starVerified
+                        ? 'bg-emerald-600 dark:bg-emerald-500'
+                        : 'bg-blue-600 dark:bg-sky-400'
+                  }`}
+                  style={{ width: `${dailyPct}%` }}
+                />
+              </div>
+            </div>
           </div>
         )}
       </div>
@@ -490,7 +507,7 @@ export function AuthGatePanel({
             <div className="flex items-center gap-2 text-xs font-medium text-emerald-800 dark:text-emerald-300">
               <Star className="h-4 w-4 shrink-0 fill-amber-500 text-amber-500" />
               <span>
-                Star verified for @{verifiedGithubHandle}: {starLimit}/min active.
+                Star verified for @{verifiedGithubHandle}: {starLimit}/min &amp; {starDailyLimit}/day active.
               </span>
             </div>
           ) : (
@@ -498,7 +515,7 @@ export function AuthGatePanel({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
                   <Star className="h-3.5 w-3.5 text-amber-500" />
-                  <span>Step up to {starLimit}/min</span>
+                  <span>Step up to {starLimit}/min · {starDailyLimit}/day</span>
                 </div>
                 <a
                   href="https://github.com/murilobellatini/search-mcp"
