@@ -11,8 +11,9 @@ import type {
   SourceMetricEntry,
   SourceName,
 } from '../shared/types.ts';
+import { DATA_ADAPTERS, searchEurostat, searchOwid, searchWorldBank } from './dataSources.ts';
+import { fetchJsonWithTimeout, SOURCE_TIMEOUT_MS } from './fetchUtil.ts';
 
-const SOURCE_TIMEOUT_MS = 5000;
 const MAX_CACHE_ENTRIES = 500;
 
 const SECRET_LEAK_PATTERNS: RegExp[] = [
@@ -77,6 +78,9 @@ const ALL_SOURCES: SourceName[] = [
   'gdelt',
   'hackernews',
   'searxng',
+  'worldbank',
+  'eurostat',
+  'owid',
 ];
 
 let totalSearches = 0;
@@ -266,31 +270,6 @@ function formatGdeltDate(seenDate: unknown): string | null {
   const match = seenDate.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
   if (!match) return seenDate;
   return `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6]}Z`;
-}
-
-async function fetchJsonWithTimeout(
-  url: string,
-  headers: Record<string, string> = {}
-): Promise<unknown> {
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: {
-      Accept: 'application/json',
-      ...headers,
-    },
-    signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS),
-  });
-
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status} ${response.statusText}`);
-  }
-
-  const text = await response.text();
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error('Upstream returned non-JSON response');
-  }
 }
 
 async function runAdapter(
@@ -640,13 +619,13 @@ function classifyAutoRoute(query: string): {
   }
 
   if (
-    /\b(how many|how much|how tall|how old|population|gdp|height|distance|area|year|date|when was|born|died|capital of|founded|currency of|relation)\b/i.test(
+    /\b(how many|how much|how tall|how old|population|gdp|inflation|unemployment|emissions|life expectancy|statistics|height|distance|area|year|date|when was|born|died|capital of|founded|currency of|relation)\b/i.test(
       lower
     )
   ) {
     return {
       category: 'data',
-      reason: 'Detected quantitative, temporal, or relational fact pattern for Wikidata.',
+      reason: 'Detected quantitative, temporal, or relational fact pattern for the data sources.',
     };
   }
 
@@ -714,6 +693,12 @@ async function executeSources(
         return runAdapter('gdelt', () => searchGdelt(query));
       case 'hackernews':
         return runAdapter('hackernews', () => searchHackerNews(query));
+      case 'worldbank':
+        return runAdapter('worldbank', () => searchWorldBank(query));
+      case 'eurostat':
+        return runAdapter('eurostat', () => searchEurostat(query));
+      case 'owid':
+        return runAdapter('owid', () => searchOwid(query));
       case 'searxng':
         return runAdapter('searxng', () => searchSearxng(query));
     }
@@ -735,7 +720,7 @@ function sourcesForCategory(category: Exclude<SearchRouteType, 'auto'>): SourceN
     case 'wiki':
       return ['wikipedia'];
     case 'data':
-      return ['wikidata'];
+      return ['worldbank', 'eurostat', 'owid', 'wikidata'];
     case 'news':
       return ['hackernews', 'gdelt', 'tagesschau'];
     case 'web':
@@ -788,7 +773,16 @@ export async function routeSearch(options: {
   if (parallel) {
     resolvedType = 'parallel';
     routingReason = 'Parallel multi-source fan-out enabled with URL deduplication.';
-    targetSources = ['wikipedia', 'wikidata', 'hackernews', 'gdelt', 'tagesschau'];
+    targetSources = [
+      'wikipedia',
+      'wikidata',
+      'worldbank',
+      'eurostat',
+      'owid',
+      'hackernews',
+      'gdelt',
+      'tagesschau',
+    ];
     if (getSearxngBaseUrl()) {
       targetSources.push('searxng');
     }
@@ -860,6 +854,7 @@ export async function routeSearch(options: {
 export function getAdapterDescriptors(): AdapterDescriptor[] {
   const searxngUrl = getSearxngBaseUrl();
   return [
+    ...DATA_ADAPTERS,
     {
       id: 'wikipedia',
       name: 'Wikipedia Search & REST Summary',
@@ -929,6 +924,9 @@ export async function probeAllAdapters(): Promise<SourceExecutionStat[]> {
   const { stats } = await executeSources('Model Context Protocol', [
     'wikipedia',
     'wikidata',
+    'worldbank',
+    'eurostat',
+    'owid',
     'hackernews',
     'gdelt',
     'tagesschau',

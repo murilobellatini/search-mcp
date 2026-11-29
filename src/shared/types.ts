@@ -8,7 +8,10 @@ export type SourceName =
   | 'tagesschau'
   | 'gdelt'
   | 'hackernews'
-  | 'searxng';
+  | 'searxng'
+  | 'worldbank'
+  | 'eurostat'
+  | 'owid';
 
 export interface SearchResultItem {
   source: SourceName;

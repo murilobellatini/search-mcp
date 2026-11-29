@@ -2,7 +2,7 @@
 
 > Free forever and open source. My contribution to the community. Murilo Bellatini
 
-Zero API keys. Zero HTML scraping. Human-in-the-Loop by default. Skip $4–$15 per 1,000 commercial search fees—**Search MCP** routes 6 official public APIs into one [Model Context Protocol (MCP)](https://modelcontextprotocol.io) and REST search tool (`GET /search` & `POST /mcp`) you can use live or self-host anywhere.
+Zero API keys. Zero HTML scraping. Human-in-the-Loop by default. Skip $4–$15 per 1,000 commercial search fees—**Search MCP** routes 9 official public APIs into one [Model Context Protocol (MCP)](https://modelcontextprotocol.io) and REST search tool (`GET /search` & `POST /mcp`) you can use live or self-host anywhere.
 
 ## Human-in-the-Loop & Data-Leakage Safeguards
 
@@ -28,7 +28,7 @@ Personal `smcp_...` tokens are created in **Connect your AI** (`POST /api/tokens
 | Group | Sources | Purpose |
 |---|---|---|
 | `wiki` | Wikipedia Search & REST Summary | People, places, concepts |
-| `data` | Wikidata Entity & SPARQL | Numbers, dates, relations |
+| `data` | World Bank, Eurostat, Our World in Data, Wikidata | Numbers, dates, relations |
 | `news` | Tagesschau, GDELT, Hacker News | Temporal & current events |
 | `web` | SearXNG (optional self-hosted) | Open web fallback |
 

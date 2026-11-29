@@ -55,7 +55,7 @@ export function createSearchRouterMcpServer(): McpServer {
       },
       instructions:
         `You are connected to the Search MCP instance "${instanceName()}". Say so if asked which server you use. ` +
-        'Search MCP routes queries strictly to public knowledge APIs (Wikipedia, Wikidata, Tagesschau, GDELT, Hacker News, optional SearXNG). Human-in-the-loop is supported by default: confirm outbound search queries with the user before calling tools, never transmit confidential context or secrets in queries, and use dryRun=true on search_knowledge when previewing external targets for approval.',
+        'Search MCP routes queries strictly to public knowledge APIs (Wikipedia, Wikidata, World Bank, Eurostat, Our World in Data, Tagesschau, GDELT, Hacker News, optional SearXNG). Human-in-the-loop is supported by default: confirm outbound search queries with the user before calling tools, never transmit confidential context or secrets in queries, and use dryRun=true on search_knowledge when previewing external targets for approval.',
     }
   );
 
@@ -64,7 +64,7 @@ export function createSearchRouterMcpServer(): McpServer {
     {
       title: 'Search Free Knowledge APIs (HITL Safe)',
       description:
-        'Routes a sanitized query across Wikipedia, Wikidata, Tagesschau, GDELT, Hacker News, and self-hosted SearXNG. Supports dryRun=true for human-in-the-loop approval before sending queries externally.',
+        'Routes a sanitized query across Wikipedia, Wikidata, World Bank, Eurostat, Our World in Data, Tagesschau, GDELT, Hacker News, and self-hosted SearXNG. Supports dryRun=true for human-in-the-loop approval before sending queries externally.',
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
