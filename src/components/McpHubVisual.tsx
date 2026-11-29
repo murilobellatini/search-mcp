@@ -67,7 +67,7 @@ const KNOWLEDGE_GROUPS: KnowledgeGroup[] = [
     chipClass: 'border-violet-500/40 bg-violet-950/60 text-violet-100',
     activeRowClass: 'border-violet-400/70 bg-violet-950/40',
     labelClass: 'text-violet-300',
-    sources: ['Wikidata'],
+    sources: ['World Bank', 'Eurostat', 'Our World in Data', 'Wikidata'],
   },
   {
     type: 'news',

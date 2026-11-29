@@ -35,7 +35,7 @@ const CLIENT_GUIDES: ClientGuideSpec[] = [
     steps: [
       'Copy the command below.',
       'Run it in your terminal where Claude Code is installed.',
-      'Ask Claude Code to search Wikipedia, Wikidata, or news via Search MCP.',
+      'Ask Claude Code to search Wikipedia, public data, or news via Search MCP.',
     ],
     snippetTitle: 'Terminal command',
     snippetLanguage: 'bash',

@@ -521,7 +521,7 @@ export function LandingPage({
             {configuredCount} active · 4 routes
           </div>
           <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Wikipedia, Wikidata, News &amp; SearXNG JSON
+            Wikipedia, Data, News &amp; SearXNG JSON
           </div>
         </div>
 
