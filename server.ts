@@ -15,6 +15,7 @@ import {
 import { createSearchRouterMcpServer } from './src/server/mcpServer.ts';
 import { buildOpenApiSpec } from './src/server/openapiSpec.ts';
 import { getDeployFilesSnapshot, getRepoFilesSnapshot } from './src/server/repoExport.ts';
+import { buildRuntimeConfigScript } from './src/server/runtimeConfig.ts';
 import {
   clearSearchCache,
   getAdapterDescriptors,
@@ -180,6 +181,13 @@ export async function createApp(options?: CreateAppOptions): Promise<{
   app.use(['/api', '/search', '/mcp', '/sse', '/messages'], (_req, res, next) => {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     next();
+  });
+
+  app.get('/runtime-config.js', (_req, res) => {
+    res
+      .type('text/javascript; charset=utf-8')
+      .set('Cache-Control', 'no-store')
+      .send(buildRuntimeConfigScript(process.env));
   });
 
   app.get('/robots.txt', (_req, res) => {
