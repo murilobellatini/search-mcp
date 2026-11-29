@@ -7,9 +7,12 @@ import {
   Download,
   ExternalLink,
   FileCode2,
+  ShieldCheck,
   Terminal,
 } from 'lucide-react';
 import type { RepoFileEntry } from '../shared/types.ts';
+import type { AccessTier } from './AuthGatePanel.tsx';
+import { PersonalTokenSection } from './PersonalTokenSection.tsx';
 
 type ClientGuideId = 'claude-code' | 'claude-desktop' | 'cursor' | 'replit' | 'opencode';
 
@@ -156,7 +159,19 @@ function encodeUtf8Base64(text: string): string {
   return btoa(binary);
 }
 
-export function ConnectAiGuide({ authToken = null }: { authToken?: string | null }) {
+export function ConnectAiGuide({
+  authToken = null,
+  canManageToken = false,
+  accessTier = 'anonymous',
+  starVerified = false,
+  onRequestGoogleSignIn,
+}: {
+  authToken?: string | null;
+  canManageToken?: boolean;
+  accessTier?: AccessTier;
+  starVerified?: boolean;
+  onRequestGoogleSignIn?: () => void;
+}) {
   const origin =
     typeof window !== 'undefined' ? window.location.origin : 'http://localhost:8000';
 
@@ -165,10 +180,10 @@ export function ConnectAiGuide({ authToken = null }: { authToken?: string | null
   const [optionalBearer, setOptionalBearer] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Optional self-host / source file explorer
+  // Optional self-host deploy file explorer (/api/deploy-files only)
   const [showSelfHost, setShowSelfHost] = useState(false);
   const [files, setFiles] = useState<RepoFileEntry[]>([]);
-  const [selectedPath, setSelectedPath] = useState<string>('README.md');
+  const [selectedPath, setSelectedPath] = useState<string>('deploy/self-host/docker-compose.yml');
   const [loadingFiles, setLoadingFiles] = useState(false);
 
   const baseUrl = hostTarget === 'hosted' ? origin : 'http://localhost:8000';
@@ -182,7 +197,7 @@ export function ConnectAiGuide({ authToken = null }: { authToken?: string | null
     async function loadFiles() {
       setLoadingFiles(true);
       try {
-        const res = await fetch('/api/repo-files', {
+        const res = await fetch('/api/deploy-files', {
           headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
         });
         if (!res.ok) return;
@@ -216,10 +231,10 @@ export function ConnectAiGuide({ authToken = null }: { authToken?: string | null
       '#!/usr/bin/env bash',
       'set -euo pipefail',
       '',
-      'TARGET_DIR="${1:-search-mcp}"',
+      'TARGET_DIR="${1:-search-mcp-deploy}"',
       'mkdir -p "${TARGET_DIR}"',
       'cd "${TARGET_DIR}"',
-      'echo "==> Writing Search MCP source files into $(pwd)..."',
+      'echo "==> Writing Search MCP deployment files into $(pwd)..."',
       '',
     ];
 
@@ -234,10 +249,9 @@ export function ConnectAiGuide({ authToken = null }: { authToken?: string | null
 
     lines.push(
       '',
-      'chmod +x deploy/self-host/install.sh',
-      'echo "==> Done! Run locally or via Docker:"',
-      'echo "    npm install && npm run build && PORT=8000 npm start"',
-      'echo "    OR: cd deploy/self-host && docker compose up -d --build"',
+      'if [ -f deploy/self-host/install.sh ]; then chmod +x deploy/self-host/install.sh; fi',
+      'echo "==> Ready! Run with Docker Compose:"',
+      'echo "    cd deploy/self-host && docker compose up -d --build"',
       ''
     );
 
@@ -245,7 +259,7 @@ export function ConnectAiGuide({ authToken = null }: { authToken?: string | null
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'search-mcp-setup.sh';
+    a.download = 'search-mcp-deploy.sh';
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -257,10 +271,10 @@ export function ConnectAiGuide({ authToken = null }: { authToken?: string | null
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-              Add Search MCP to Your AI
+              Connect your AI
             </h1>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-              No API keys or account required. Pick your AI client below, copy the snippet, and paste it in.
+              Pick your AI client below, create your required personal Bearer token, and paste the snippet in.
             </p>
           </div>
 
@@ -324,17 +338,34 @@ export function ConnectAiGuide({ authToken = null }: { authToken?: string | null
               htmlFor="connect-optional-bearer"
               className="text-xs font-medium text-slate-500 dark:text-slate-400"
             >
-              Optional Bearer Token (if host requires auth)
+              Required Bearer Token (auto-filled when created below)
             </label>
             <input
               id="connect-optional-bearer"
               type="text"
               value={optionalBearer}
               onChange={(e) => setOptionalBearer(e.target.value)}
-              placeholder="Paste token to inject into snippets below..."
+              placeholder="Required smcp_... Bearer token"
               className="mt-1 h-8 w-full rounded border border-slate-300 bg-white px-2.5 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             />
           </div>
+        </div>
+
+        {/* R3 Personal Bearer Token Management (Direct Google or Owner Sign-In) */}
+        <div className="mt-4">
+          <PersonalTokenSection
+            authToken={authToken}
+            canManageToken={canManageToken}
+            accessTier={accessTier}
+            starVerified={starVerified}
+            onTokenCreated={(tok) => setOptionalBearer(tok)}
+            onTokenRevoked={(revokedTok) => {
+              if (revokedTok && optionalBearer.trim() === revokedTok) {
+                setOptionalBearer('');
+              }
+            }}
+            onRequestSignIn={onRequestGoogleSignIn}
+          />
         </div>
 
         {/* 3 Plain-Language Steps */}
@@ -355,7 +386,7 @@ export function ConnectAiGuide({ authToken = null }: { authToken?: string | null
               Step 2
             </div>
             <div className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Copy & paste once
+              Copy &amp; paste once
             </div>
             <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
               Run the 1-line command or paste the snippet into your AI client config.
@@ -366,11 +397,20 @@ export function ConnectAiGuide({ authToken = null }: { authToken?: string | null
               Step 3
             </div>
             <div className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Ask a real question
+              Review &amp; run
             </div>
             <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-              Try asking: &ldquo;Search the latest AI news&rdquo; or &ldquo;Look up Alan Turing&rdquo;.
+              Try asking: &ldquo;Search the latest AI news&rdquo; — agents confirm queries via HITL by default.
             </p>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <div className="leading-relaxed">
+            <strong>Human-in-the-Loop by Default (No Confidential Data Leakage):</strong>{' '}
+            <code className="font-mono">/mcp</code> marks all tools <code className="font-mono">readOnlyHint: true</code>, exposes{' '}
+            <code className="font-mono">dryRun: true</code> query preview + the <code className="font-mono">hitl_compliant_search</code> prompt, and blocks outbound queries containing API keys, Bearer tokens, or private keys.
           </div>
         </div>
       </section>
@@ -471,7 +511,7 @@ export function ConnectAiGuide({ authToken = null }: { authToken?: string | null
         </div>
       </section>
 
-      {/* 3. Optional Self-Host & Source Files */}
+      {/* 3. Optional Self-Host Deploy Templates (/api/deploy-files) */}
       <section className="theme-surface overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
         <button
           type="button"
@@ -483,7 +523,7 @@ export function ConnectAiGuide({ authToken = null }: { authToken?: string | null
               Want to run your own server? (Optional Self-Host Kit)
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Download the open-source files or inspect Docker & Node 22 deployment templates.
+              Download Docker Compose, Dockerfile, systemd, SearXNG, and `.env.example` deployment templates.
             </p>
           </div>
           {showSelfHost ? (
@@ -497,8 +537,7 @@ export function ConnectAiGuide({ authToken = null }: { authToken?: string | null
           <div className="border-t border-slate-200 dark:border-slate-800">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-3.5 dark:border-slate-800">
               <div className="text-xs text-slate-600 dark:text-slate-400">
-                Run <code className="font-mono text-slate-800 dark:text-slate-200">npm install && npm run build && PORT=8000 npm start</code> or use{' '}
-                <code className="font-mono text-slate-800 dark:text-slate-200">deploy/self-host/docker-compose.yml</code>.
+                Deploy with <code className="font-mono text-slate-800 dark:text-slate-200">deploy/self-host/docker-compose.yml</code> or clone the open-source repo.
               </div>
               <button
                 type="button"
@@ -507,7 +546,7 @@ export function ConnectAiGuide({ authToken = null }: { authToken?: string | null
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-slate-800 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
                 <Download className="h-3.5 w-3.5" />
-                <span>Download Source Kit (.sh)</span>
+                <span>Download Deploy Kit (.sh)</span>
               </button>
             </div>
 

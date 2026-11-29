@@ -11,7 +11,6 @@ import {
   Presentation,
   RotateCcw,
 } from 'lucide-react';
-import { OwnerTabBanner } from './OwnerTabBanner.tsx';
 
 const USP_HEADLINE = 'Zero API keys. Zero HTML scraping.';
 const USP_FIRST_LINER =
@@ -229,15 +228,7 @@ function buildOnePagePitchMarkdown(origin: string): string {
   return lines.join('\n');
 }
 
-interface ArchitectureDeckProps {
-  isHostLocked?: boolean;
-  onEnableLock?: () => void;
-}
-
-export function ArchitectureDeck({
-  isHostLocked = false,
-  onEnableLock,
-}: ArchitectureDeckProps) {
+export function ArchitectureDeck() {
   const [viewMode, setViewMode] = useState<'presentation' | 'benchmarks' | 'notebook'>(
     'presentation'
   );
@@ -311,14 +302,6 @@ export function ArchitectureDeck({
 
   return (
     <div className="space-y-6">
-      <OwnerTabBanner
-        tabName="Pitch & Deck"
-        reason="Personal pitch notes & competitor teardown for owner prep. Delete and scrub from git history before publishing."
-        filesToRemove={['src/components/ArchitectureDeck.tsx', 'src/components/OwnerTabBanner.tsx']}
-        isHostLocked={isHostLocked}
-        onEnableLock={onEnableLock}
-      />
-
       {/* USP First-Liner Callout */}
       <section className="rounded-xl border border-blue-200 bg-blue-50/70 p-6 dark:border-blue-900/70 dark:bg-blue-950/30">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">

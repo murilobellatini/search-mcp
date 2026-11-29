@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { SearchMetricsSnapshot } from '../shared/types.ts';
 
-export function SearchMetricsPanel() {
+export function SearchMetricsPanel({ authToken = null }: { authToken?: string | null }) {
   const [metrics, setMetrics] = useState<SearchMetricsSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -11,7 +11,9 @@ export function SearchMetricsPanel() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/metrics');
+      const res = await fetch('/api/metrics', {
+        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+      });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as SearchMetricsSnapshot;
       setMetrics(json);
@@ -24,7 +26,7 @@ export function SearchMetricsPanel() {
 
   useEffect(() => {
     void loadMetrics();
-  }, []);
+  }, [authToken]);
 
   if (loading && !metrics) {
     return <div className="theme-surface h-48 rounded-xl border border-slate-200 dark:border-slate-800" />;

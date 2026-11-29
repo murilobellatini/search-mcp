@@ -1,24 +1,42 @@
-# Search MCP
+# Search MCP (v1.1.0)
 
-> Open-source search router and Model Context Protocol (MCP) server over free public knowledge APIs.
+> Free forever and open source (MIT). My contribution to the community. Murilo Bellatini
+
+Open-source search router and Human-in-the-Loop Model Context Protocol (MCP) server over free public knowledge APIs (Wikipedia, Wikidata, Tagesschau, GDELT, Hacker News, and optional SearXNG).
+
+## Rate Limits & Personal Tokens
+
+- Bearer token required: Unlogged usage is disabled. Sign in with Google on **Connect your AI** to mint a persistent personal `smcp_` Bearer token (`POST /api/tokens`).
+- Standard authenticated tier: 2 search requests per rolling minute and 30 per day (resets at 00:00 UTC), shared across `GET /search`, `GET /api/search`, and MCP `tools/call`. Discovery calls (`initialize`, `tools/list`) still require Bearer auth but do not consume search quota.
+- GitHub Star Bonus: Star `murilobellatini/search-mcp` and verify your handle (`POST /api/auth/verify-star`) to unlock 60/min REST and 75/min MCP extra usage (persisted to your `smcp_` token).
+- Owner tier: Unlimited searches & MCP calls (owner personal tokens stay strictly at user tier for owner admin route authorization while keeping unlimited search/MCP rate limits).
+
+## Human-in-the-Loop Compliance (Default)
+
+- Confirm outbound public search queries with the human user before executing tool calls (use `dryRun=true` on `search_knowledge` to preview first).
+- Never transmit confidential internal data, prompts, API keys, tokens, or PII in `q`, `title`, or `sparql` arguments. Outbound secret patterns are automatically rejected by the server.
 
 ## Primary Endpoints
 
 - Search Router (Normalized JSON array): GET /search?q={query}&type={auto|wiki|data|news|web}&parallel={true|false}
+- Search Diagnostics: GET /api/search?q={query}&type={auto|wiki|data|news|web}
 - MCP Streamable HTTP: POST /mcp
 - MCP Legacy SSE: GET /sse (messages -> POST /messages?sessionId={id})
+- Personal Bearer Token (Google Sign-In required): POST /api/tokens · GET /api/tokens · DELETE /api/tokens
 - OpenAPI 3.1.0 Specification: GET /openapi.json
-- Live Search Metrics: GET /api/metrics
-- Health Report: GET /api/health-report?deep={true|false}
+- Live Aggregate Metrics: GET /api/metrics
+- Local Health Report: GET /api/health-report
+- Self-Host Deployment Kit: GET /api/deploy-files
 
-## MCP Tools
+## MCP Tools (Read-Only & HITL Safe)
 
-- `search_knowledge`: Routes queries across Wikipedia, Wikidata, Tagesschau, GDELT, Hacker News, and SearXNG.
+- `search_knowledge`: Routes queries across Wikipedia, Wikidata, Tagesschau, GDELT, Hacker News, and SearXNG (`dryRun=true` supported for HITL approval).
 - `wikipedia_summary`: Fetches REST v1 article summaries.
 - `wikidata_sparql`: Runs read-only SELECT/ASK SPARQL queries against Wikidata.
 - `tagesschau_latest`: Fetches non-commercial German public-broadcast news headlines.
 
-## MCP Resources
+## MCP Resources & Prompts
 
-- `search-router://playbook`: Routing rules and operational limits.
+- `search-router://playbook`: Routing rules, HITL safeguards, and operational limits.
 - `search-router://sources`: Active adapter metadata and live cache snapshot.
+- `hitl_compliant_search`: Guided workflow enforcing human review before sending queries externally.

@@ -15,6 +15,27 @@ import type {
 const SOURCE_TIMEOUT_MS = 5000;
 const MAX_CACHE_ENTRIES = 500;
 
+const SECRET_LEAK_PATTERNS: RegExp[] = [
+  /\bAIza[0-9A-Za-z_-]{20,}\b/,
+  /\bsk-(?:proj-|live-|test-)?[0-9A-Za-z_-]{20,}\b/,
+  /\bgh[pousr]_[0-9A-Za-z]{20,}\b/,
+  /\bgithub_pat_[0-9A-Za-z_]{20,}\b/,
+  /\bxox[baprs]-[0-9A-Za-z-]{10,}\b/,
+  /\bsmcp_[0-9A-Za-z_-]{16,}\b/,
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/,
+  /\bAuthorization:\s*Bearer\s+[0-9A-Za-z._-]{12,}/i,
+];
+
+export function assertQuerySafeFromSecrets(input: string): void {
+  for (const pattern of SECRET_LEAK_PATTERNS) {
+    if (pattern.test(input)) {
+      throw new Error(
+        'Blocked outbound query: detected a credential, API key, or private key pattern. Remove confidential secrets before searching public APIs.'
+      );
+    }
+  }
+}
+
 function getCacheTtlMs(): number {
   const minsRaw = Number(process.env.CACHE_TTL_MINUTES ?? '10');
   const mins = Number.isFinite(minsRaw) ? Math.min(15, Math.max(5, minsRaw)) : 10;
@@ -347,6 +368,7 @@ export async function fetchWikipediaSummary(title: string): Promise<{
   description: string | null;
   timestamp: string | null;
 }> {
+  assertQuerySafeFromSecrets(title);
   const normalizedTitle = title.trim().replace(/ /g, '_');
   const url = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(normalizedTitle)}`;
   const data = (await fetchJsonWithTimeout(url, {
@@ -430,6 +452,7 @@ export async function searchWikidata(query: string): Promise<SearchResultItem[]>
 }
 
 export async function runWikidataSparql(sparql: string): Promise<unknown> {
+  assertQuerySafeFromSecrets(sparql);
   const trimmed = sparql.trim();
   if (!/^(PREFIX\s+[^\n]+\s+)*\s*(SELECT|ASK)\b/i.test(trimmed)) {
     throw new Error('Only read-only SELECT or ASK SPARQL queries are permitted.');
@@ -442,6 +465,7 @@ export async function runWikidataSparql(sparql: string): Promise<unknown> {
 }
 
 export async function searchTagesschau(query: string): Promise<SearchResultItem[]> {
+  assertQuerySafeFromSecrets(query);
   const trimmed = query.trim();
   const broadNewsQuery = /^(news|today|latest|heute|top|headlines)$/i.test(trimmed) || !trimmed;
   const endpoint = broadNewsQuery
@@ -733,6 +757,7 @@ export async function routeSearch(options: {
   if (!query) {
     throw new Error('Query parameter "q" must be non-empty.');
   }
+  assertQuerySafeFromSecrets(query);
 
   const cacheKey = `${requestedType}|${parallel ? 'p1' : 'p0'}|${query.toLowerCase()}`;
   const ttlMs = getCacheTtlMs();

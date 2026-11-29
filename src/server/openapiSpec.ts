@@ -3,9 +3,9 @@ export function buildOpenApiSpec(serverOrigin: string) {
     openapi: '3.1.0',
     info: {
       title: 'Search MCP — Knowledge Search Router API',
-      version: '1.0.0',
+      version: '1.1.0',
       description:
-        'Open-source search router over free knowledge APIs (Wikipedia, Wikidata, Tagesschau, GDELT, Hacker News, and optional SearXNG) paired with a Model Context Protocol (MCP) server.',
+        'Open-source search router over free knowledge APIs (Wikipedia, Wikidata, Tagesschau, GDELT, Hacker News, and optional SearXNG) paired with a Human-in-the-Loop Model Context Protocol (MCP) server and outbound secret guard. All search and MCP requests require an `Authorization: Bearer` token (no unlogged usage). Standard authenticated accounts get 2 requests/min and 30/day; starring `murilobellatini/search-mcp` unlocks 60/min (75/min MCP) extra usage; owner tier has unlimited searches.',
     },
     servers: [
       {
@@ -27,8 +27,12 @@ export function buildOpenApiSpec(serverOrigin: string) {
         description: 'Model Context Protocol endpoints for AI assistants (Streamable HTTP & legacy SSE).',
       },
       {
+        name: 'Tokens & Auth',
+        description: 'Google Sign-In verification, personal smcp_ Bearer token management, and GitHub Star bonus.',
+      },
+      {
         name: 'Operations',
-        description: 'Health, upstream adapter probes, cache management, and repository export.',
+        description: 'Health checks, deployment kits, metrics, and owner-gated administration routes.',
       },
     ],
     paths: {
@@ -37,7 +41,8 @@ export function buildOpenApiSpec(serverOrigin: string) {
           tags: ['Search Router'],
           summary: 'Route a search query and return normalized results',
           description:
-            'Playbook endpoint. Automatically classifies the query (news -> data -> wiki -> web fallback) or uses the explicit `type` parameter. Returns a flat normalized JSON array `[{source, title, url, snippet, date}]`.',
+            'Playbook endpoint (Bearer token required). Automatically classifies the query (news -> data -> wiki -> web fallback) or uses the explicit `type` parameter. Returns a flat normalized JSON array `[{source, title, url, snippet, date}]`. Standard authenticated cap: 2/min rolling and 30/day (00:00 UTC reset) shared across /search, /api/search, and MCP tools/call; starring `murilobellatini/search-mcp` unlocks 60/min extra usage.',
+          security: [{ bearerAuth: [] }],
           parameters: [
             {
               name: 'q',
@@ -72,7 +77,7 @@ export function buildOpenApiSpec(serverOrigin: string) {
               name: 'nocache',
               in: 'query',
               required: false,
-              description: 'When `true`, bypasses the in-memory TTL cache for this request.',
+              description: 'Owner tier only. When `true`, bypasses the in-memory TTL cache for this request.',
               schema: { type: 'boolean', default: false },
               example: false,
             },
@@ -111,6 +116,14 @@ export function buildOpenApiSpec(serverOrigin: string) {
                 },
               },
             },
+            '429': {
+              description: 'Rate limit exceeded (includes Retry-After header)',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ErrorResponse' },
+                },
+              },
+            },
           },
         },
       },
@@ -119,7 +132,8 @@ export function buildOpenApiSpec(serverOrigin: string) {
           tags: ['Search Router'],
           summary: 'Search with full routing diagnostics and per-adapter metrics',
           description:
-            'Returns the normalized `results` array plus `meta` containing the routing decision trace, cache status, and per-source latency/error breakdown.',
+            'Bearer token required. Returns the normalized `results` array plus `meta` containing the routing decision trace, cache status, and per-source latency/error breakdown.',
+          security: [{ bearerAuth: [] }],
           parameters: [
             {
               name: 'q',
@@ -160,6 +174,14 @@ export function buildOpenApiSpec(serverOrigin: string) {
                 },
               },
             },
+            '429': {
+              description: 'Rate limit exceeded',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ErrorResponse' },
+                },
+              },
+            },
           },
         },
       },
@@ -168,7 +190,8 @@ export function buildOpenApiSpec(serverOrigin: string) {
           tags: ['MCP'],
           summary: 'MCP Streamable HTTP JSON-RPC endpoint',
           description:
-            'Accepts Model Context Protocol JSON-RPC 2.0 requests (`initialize`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`). Include `Authorization: Bearer <MCP_AUTH_TOKEN>` if configured.',
+            'Requires `Authorization: Bearer <token>` (no unlogged usage). Accepts Model Context Protocol JSON-RPC 2.0 requests (`initialize`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`). Discovery methods (`initialize`, `tools/list`) do not consume search quota; `tools/call` shares the 2/min · 30/day standard cap (or 75/min after starring `murilobellatini/search-mcp`, unlimited for owner).',
+          security: [{ bearerAuth: [] }],
           requestBody: {
             required: true,
             content: {
@@ -188,7 +211,10 @@ export function buildOpenApiSpec(serverOrigin: string) {
               description: 'JSON-RPC 2.0 response payload',
             },
             '401': {
-              description: 'Missing Bearer token when MCP_AUTH_TOKEN is configured',
+              description: 'Missing Bearer token when auth protection is configured',
+            },
+            '429': {
+              description: 'Rate limit exceeded on tools/call',
             },
           },
         },
@@ -203,6 +229,53 @@ export function buildOpenApiSpec(serverOrigin: string) {
             '200': {
               description: 'text/event-stream MCP transport channel',
             },
+          },
+        },
+      },
+      '/api/tokens': {
+        get: {
+          tags: ['Tokens & Auth'],
+          summary: 'Inspect metadata for your active personal Bearer token',
+          description:
+            'Requires direct Google Sign-In (`Authorization: Bearer <firebase_id_token>`). Personal `smcp_` tokens cannot call this endpoint. Never returns the raw secret or hash.',
+          security: [{ bearerAuth: [] }],
+          responses: {
+            '200': { description: 'Active token prefix, createdAt, and lastUsedAt (or null)' },
+            '401': { description: 'Google Sign-In required' },
+            '403': { description: 'Personal/machine tokens cannot inspect or mint tokens' },
+          },
+        },
+        post: {
+          tags: ['Tokens & Auth'],
+          summary: 'Create or replace your personal smcp_ Bearer token',
+          description:
+            'Requires direct Google Sign-In. Generates a new `smcp_` token (one active token per user, revoking any previous token) and persists its SHA-256 hash under DATA_DIR. The raw token is shown once.',
+          security: [{ bearerAuth: [] }],
+          responses: {
+            '200': { description: 'Newly created token (shown once) and metadata' },
+            '401': { description: 'Google Sign-In required' },
+            '403': { description: 'Personal/machine tokens cannot create tokens' },
+          },
+        },
+        delete: {
+          tags: ['Tokens & Auth'],
+          summary: 'Revoke your active personal Bearer token',
+          description: 'Requires direct Google Sign-In. Immediately invalidates your active `smcp_` token.',
+          security: [{ bearerAuth: [] }],
+          responses: {
+            '200': { description: 'Token revoked' },
+            '401': { description: 'Google Sign-In required' },
+            '403': { description: 'Personal/machine tokens cannot revoke tokens' },
+          },
+        },
+      },
+      '/api/deploy-files': {
+        get: {
+          tags: ['Operations'],
+          summary: 'Download public self-hosting deployment templates',
+          description: 'Returns only public Docker, systemd, SearXNG, and `.env.example` deployment files.',
+          responses: {
+            '200': { description: 'List of allowlisted deployment template files' },
           },
         },
       },
@@ -222,25 +295,27 @@ export function buildOpenApiSpec(serverOrigin: string) {
       '/api/adapters/probe': {
         post: {
           tags: ['Operations'],
-          summary: 'Probe all upstream knowledge APIs',
+          summary: 'Probe all upstream knowledge APIs (Owner only)',
           description:
-            'Runs a lightweight live check against Wikipedia, Wikidata, Hacker News, GDELT, Tagesschau, and SearXNG (if configured) with 5s timeouts.',
+            'Requires owner authentication. Runs a live check against Wikipedia, Wikidata, Hacker News, GDELT, Tagesschau, and SearXNG.',
+          security: [{ bearerAuth: [] }],
           responses: {
-            '200': {
-              description: 'Per-adapter status and latency measurements',
-            },
+            '200': { description: 'Per-adapter status and latency measurements' },
+            '401': { description: 'Owner authentication required' },
+            '403': { description: 'Owner account required' },
           },
         },
       },
       '/api/cache/clear': {
         post: {
           tags: ['Operations'],
-          summary: 'Flush in-memory search cache',
-          description: 'Clears all cached query responses and returns the reset cache snapshot.',
+          summary: 'Flush in-memory search cache (Owner only)',
+          description: 'Requires owner authentication. Clears all cached query responses.',
+          security: [{ bearerAuth: [] }],
           responses: {
-            '200': {
-              description: 'Cleared cache snapshot',
-            },
+            '200': { description: 'Cleared cache snapshot' },
+            '401': { description: 'Owner authentication required' },
+            '403': { description: 'Owner account required' },
           },
         },
       },
@@ -249,7 +324,7 @@ export function buildOpenApiSpec(serverOrigin: string) {
           tags: ['Operations'],
           summary: 'Get live search router metrics',
           description:
-            'Returns real-time throughput, average and p95 latency, cache hit rate, route breakdown, per-source counters, and recent query trace.',
+            'Returns aggregate throughput, latency, cache hit rate, route breakdown, and per-source counters. Recent query details are visible only to the verified owner.',
           responses: {
             '200': {
               description: 'Live search metrics snapshot',
@@ -260,23 +335,23 @@ export function buildOpenApiSpec(serverOrigin: string) {
       '/api/health-report': {
         get: {
           tags: ['Operations'],
-          summary: 'Run comprehensive API & upstream adapter health check',
+          summary: 'Run API health check (deep upstream probe is owner-only)',
           description:
-            'Checks local router readiness, MCP host availability, OpenAPI schema status, and optionally probes upstream knowledge APIs when `deep=true`.',
+            'Checks local router readiness, MCP host availability, and OpenAPI schema status. Passing `deep=true` requires verified owner authentication.',
           parameters: [
             {
               name: 'deep',
               in: 'query',
               required: false,
-              description: 'Set to `true` to live-probe upstream APIs (Wikipedia, Wikidata, Tagesschau, GDELT, HN, SearXNG).',
+              description: 'Owner-only: set to `true` to live-probe upstream APIs.',
               schema: { type: 'boolean', default: false },
-              example: true,
+              example: false,
             },
           ],
           responses: {
-            '200': {
-              description: 'Detailed health report across local routes and upstream sources',
-            },
+            '200': { description: 'Health report across local routes' },
+            '401': { description: 'Owner authentication required for deep=true' },
+            '403': { description: 'Owner account required for deep=true' },
           },
         },
       },
@@ -300,7 +375,7 @@ export function buildOpenApiSpec(serverOrigin: string) {
           scheme: 'bearer',
           bearerFormat: 'Token',
           description:
-            'Optional Bearer token (`MCP_AUTH_TOKEN` or owner-generated `smcp_...` client token) required when authentication is enabled.',
+            'Personal `smcp_...` Bearer token created in Connect your AI (after Google Sign-In), Google ID token, or owner `MCP_AUTH_TOKEN`.',
         },
       },
       schemas: {

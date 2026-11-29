@@ -138,11 +138,15 @@ const REPO_FILE_ALLOWLIST: AllowlistedRepoFile[] = [
   },
 ];
 
-export function getRepoFilesSnapshot(): RepoFileEntry[] {
+const DEPLOY_FILE_ALLOWLIST: AllowlistedRepoFile[] = REPO_FILE_ALLOWLIST.filter(
+  (item) => item.path.startsWith('deploy/self-host/') || item.path === '.env.example'
+);
+
+function readAllowlistedFiles(allowlist: AllowlistedRepoFile[]): RepoFileEntry[] {
   const rootDir = path.resolve(process.cwd());
   const entries: RepoFileEntry[] = [];
 
-  for (const spec of REPO_FILE_ALLOWLIST) {
+  for (const spec of allowlist) {
     const resolved = path.resolve(rootDir, spec.path);
     if (!resolved.startsWith(rootDir + path.sep)) {
       continue;
@@ -160,3 +164,12 @@ export function getRepoFilesSnapshot(): RepoFileEntry[] {
 
   return entries;
 }
+
+export function getRepoFilesSnapshot(): RepoFileEntry[] {
+  return readAllowlistedFiles(REPO_FILE_ALLOWLIST);
+}
+
+export function getDeployFilesSnapshot(): RepoFileEntry[] {
+  return readAllowlistedFiles(DEPLOY_FILE_ALLOWLIST);
+}
+

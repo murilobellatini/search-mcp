@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { onIdTokenChanged, type User } from 'firebase/auth';
-import { Crown, Lock, LogIn, LogOut, Moon, ShieldCheck, Sun, UserCheck } from 'lucide-react';
+import { Crown, Lock, LogIn, LogOut, Moon, ShieldCheck, Star, Sun, UserCheck } from 'lucide-react';
 import { ArchitectureDeck } from './components/ArchitectureDeck.tsx';
 import {
   AuthGatePanel,
   type AccessTier,
   type AuthStatusState,
+  type LiveQuotaState,
 } from './components/AuthGatePanel.tsx';
 import { ConnectAiGuide } from './components/ConnectAiGuide.tsx';
 import {
@@ -14,7 +15,6 @@ import {
   type RecordedSearchEvent,
 } from './components/LandingPage.tsx';
 import { McpInspector } from './components/McpInspector.tsx';
-import { OwnerTabBanner } from './components/OwnerTabBanner.tsx';
 import { PrePublishRemovalPanel } from './components/PrePublishRemovalPanel.tsx';
 import { SearchPlayground } from './components/SearchPlayground.tsx';
 import { SearchMetricsPanel } from './components/SearchMetricsPanel.tsx';
@@ -23,6 +23,7 @@ import { SourcesAndCache } from './components/SourcesAndCache.tsx';
 import { SwaggerExplorer } from './components/SwaggerExplorer.tsx';
 import {
   auth,
+  isFirebaseConfigured,
   OWNER_EMAIL,
   signInWithGooglePopup,
   signOutFirebase,
@@ -34,26 +35,29 @@ import {
   type UserUsageProfile,
 } from './lib/usageTracker.ts';
 
-type NavTab = 'overview' | 'swagger' | 'router' | 'setup' | 'connect' | 'deck';
+type NavTab = 'overview' | 'swagger' | 'router' | 'connect' | 'setup' | 'deck';
 export type ThemeMode = 'light' | 'dark';
 
-const NAV_ITEMS: Array<{ id: NavTab; label: string; ownerRemove?: boolean }> = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'swagger', label: 'Swagger' },
-  { id: 'router', label: 'Router' },
-  { id: 'connect', label: 'Connect AI' },
-  { id: 'setup', label: 'Setup & Health', ownerRemove: true },
-  { id: 'deck', label: 'Pitch & Deck', ownerRemove: true },
+export const NAV_ITEMS: Array<{ id: NavTab; label: string; ownerOnly: boolean }> = [
+  { id: 'overview', label: 'Overview', ownerOnly: false },
+  { id: 'swagger', label: 'Open Swagger', ownerOnly: false },
+  { id: 'router', label: 'Playground', ownerOnly: false },
+  { id: 'connect', label: 'Connect your AI', ownerOnly: false },
+  { id: 'setup', label: 'Setup & Health', ownerOnly: true },
+  { id: 'deck', label: 'Pitch & Deck', ownerOnly: true },
 ];
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavigationTarget>('overview');
-  const [setupSubTab, setSetupSubTab] = useState<'health' | 'mcp' | 'sources' | 'cleanup'>('health');
+  const [setupSubTab, setSetupSubTab] = useState<'health' | 'mcp' | 'sources' | 'audit'>('health');
   const [mcpTriggerToken, setMcpTriggerToken] = useState(0);
 
-  // Auth state: optional owner passcode token + Firebase Google Auth ID token (held in memory only)
+  // Auth state: optional owner passcode token + Firebase Google Auth ID token + Star Bonus (in memory only)
   const [passcodeToken, setPasscodeToken] = useState<string | null>(null);
   const [firebaseToken, setFirebaseToken] = useState<string | null>(null);
+  const [starBonusToken, setStarBonusToken] = useState<string | null>(null);
+  const [verifiedGithubHandle, setVerifiedGithubHandle] = useState<string | null>(null);
+  const [liveQuota, setLiveQuota] = useState<LiveQuotaState | null>(null);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -70,10 +74,20 @@ export default function App() {
     authenticated: false,
     tier: 'anonymous',
     firebaseAuthEnabled: true,
+    starVerified: false,
+    guestQuota: null,
+    standardQuota: null,
+    bearerRequired: true,
     limits: {
-      anonymousPerMin: 8,
-      userPerMin: 25,
-      ownerPerMin: 120,
+      anonymousPerMin: 0,
+      anonymousPerDay: 0,
+      userPerMin: 2,
+      userPerDay: 30,
+      userMcpPerMin: 2,
+      userStarredPerMin: 60,
+      userStarredMcpPerMin: 75,
+      ownerPerMin: null,
+      ownerUnlimited: true,
     },
   });
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -98,6 +112,10 @@ export default function App() {
 
   // Listen to Firebase Google Auth and keep the latest ID token refreshed
   useEffect(() => {
+    if (!isFirebaseConfigured) {
+      setAuthReady(true);
+      return;
+    }
     const unsubscribe = onIdTokenChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (user) {
@@ -109,6 +127,8 @@ export default function App() {
         }
       } else {
         setFirebaseToken(null);
+        setStarBonusToken(null);
+        setVerifiedGithubHandle(null);
         setUserUsage(null);
       }
       setAuthReady(true);
@@ -149,23 +169,28 @@ export default function App() {
 
   const effectiveAuthToken = passcodeToken || firebaseToken;
 
-  const refreshAuthStatus = useCallback(async (tokenOverride?: string | null) => {
-    const token = tokenOverride !== undefined ? tokenOverride : effectiveAuthToken;
-    try {
-      const res = await fetch('/api/auth/status', {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (res.ok) {
-        const json = (await res.json()) as AuthStatusState;
-        setAuthStatus(json);
-        if (!json.authenticated && token && passcodeToken && token === passcodeToken) {
-          setPasscodeToken(null);
+  const refreshAuthStatus = useCallback(
+    async (tokenOverride?: string | null, starOverride?: string | null) => {
+      const token = tokenOverride !== undefined ? tokenOverride : effectiveAuthToken;
+      const starTok = starOverride !== undefined ? starOverride : starBonusToken;
+      try {
+        const headers: Record<string, string> = {};
+        if (token) headers.Authorization = `Bearer ${token}`;
+        if (starTok) headers['X-Star-Bonus'] = starTok;
+        const res = await fetch('/api/auth/status', { headers });
+        if (res.ok) {
+          const json = (await res.json()) as AuthStatusState;
+          setAuthStatus(json);
+          if (!json.authenticated && token && passcodeToken && token === passcodeToken) {
+            setPasscodeToken(null);
+          }
         }
+      } catch {
+        // Ignore network error during status probe
       }
-    } catch {
-      // Ignore network error during status probe
-    }
-  }, [effectiveAuthToken, passcodeToken]);
+    },
+    [effectiveAuthToken, passcodeToken, starBonusToken]
+  );
 
   useEffect(() => {
     void refreshAuthStatus();
@@ -187,9 +212,21 @@ export default function App() {
             : 'anonymous';
 
   const isSignedIn = Boolean(firebaseUser) || Boolean(passcodeToken);
+  const canManageToken = Boolean(firebaseToken || passcodeToken);
   const signedInEmail = firebaseUser?.email ?? authStatus.email ?? null;
+  const starVerified = Boolean(starBonusToken) || Boolean(authStatus.starVerified);
+
+  const visibleNavItems = NAV_ITEMS.filter(
+    (item) => !item.ownerOnly || effectiveTier === 'owner'
+  );
 
   async function handleGoogleSignIn() {
+    if (!import.meta.env.VITE_FIREBASE_API_KEY) {
+      setGoogleError(
+        'Google Sign-In requires VITE_FIREBASE_API_KEY in environment Secrets or .env.local.'
+      );
+      return;
+    }
     setGoogleLoading(true);
     setGoogleError(null);
     try {
@@ -202,12 +239,39 @@ export default function App() {
       const code = (err as { code?: string })?.code;
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         setGoogleError(null);
+      } else if (code === 'auth/api-key-not-valid') {
+        setGoogleError(
+          'Firebase API key is invalid or missing. Set VITE_FIREBASE_API_KEY in environment Secrets.'
+        );
       } else {
         setGoogleError(err instanceof Error ? err.message : 'Google sign-in failed');
       }
     } finally {
       setGoogleLoading(false);
     }
+  }
+
+  async function handleVerifyGithubStar(githubUsername: string) {
+    if (!firebaseToken) {
+      throw new Error('Sign in with Google first to verify your GitHub repo star.');
+    }
+    const res = await fetch('/api/auth/verify-star', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${firebaseToken}`,
+      },
+      body: JSON.stringify({ githubUsername }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || `Verification failed (HTTP ${res.status})`);
+    }
+    const nextStarToken = data.starBonusToken as string;
+    const nextHandle = data.githubUsername as string;
+    setStarBonusToken(nextStarToken);
+    setVerifiedGithubHandle(nextHandle);
+    await refreshAuthStatus(firebaseToken, nextStarToken);
   }
 
   function handlePasscodeAuthSuccess(token: string, nextStatus: AuthStatusState) {
@@ -220,7 +284,13 @@ export default function App() {
     const currentPasscode = passcodeToken;
     setPasscodeToken(null);
     setFirebaseToken(null);
+    setStarBonusToken(null);
+    setVerifiedGithubHandle(null);
     setUserUsage(null);
+    setLiveQuota(null);
+    if (activeTab === 'setup' || activeTab === 'mcp' || activeTab === 'deck') {
+      setActiveTab('overview');
+    }
     try {
       if (auth.currentUser) {
         await signOutFirebase();
@@ -232,7 +302,7 @@ export default function App() {
         });
       }
     } finally {
-      void refreshAuthStatus(null);
+      void refreshAuthStatus(null, null);
     }
   }
 
@@ -258,14 +328,8 @@ export default function App() {
     setActiveTab(target);
   }
 
-  function handleTestMcpHost() {
-    setShowAuthModal(false);
-    setActiveTab('setup');
-    setSetupSubTab('mcp');
-    setMcpTriggerToken((prev) => prev + 1);
-  }
-
-  const currentNavId: NavTab = activeTab === 'mcp' ? 'setup' : activeTab;
+  const currentNavId: NavTab =
+    activeTab === 'mcp' ? 'setup' : (activeTab as NavTab);
   const isOwnerTab = activeTab === 'setup' || activeTab === 'mcp' || activeTab === 'deck';
   const requiresOwnerAuth = isOwnerTab && effectiveTier !== 'owner';
   const requiresHostLockAuth =
@@ -274,7 +338,7 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col text-slate-900 dark:text-slate-100">
       <header className="sticky top-0 z-20 border-b theme-surface">
-        <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-8 px-4 py-3 sm:px-6 sm:py-3.5">
+        <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-6 px-4 py-3 sm:px-6 sm:py-3.5">
           {/* Zone 1: Single text element wordmark */}
           <button
             type="button"
@@ -284,76 +348,65 @@ export default function App() {
             Search MCP
           </button>
 
-          {/* Zone 2: 6 concise single-line navigation links */}
+          {/* Zone 2: Exact role-filtered R4 navigation tabs */}
           <nav
             aria-label="Primary sections"
-            className="hidden lg:flex items-center gap-4 xl:gap-5 text-sm font-medium"
+            className="hidden md:flex items-center gap-6 text-sm font-medium"
           >
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const active = !showAuthModal && currentNavId === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => handleNavigate(item.id)}
-                  title={
-                    item.ownerRemove
-                      ? 'Owner-only — destroy and remove from git history before publishing'
-                      : undefined
-                  }
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border-b-2 py-1 transition-colors ${
+                  className={`whitespace-nowrap shrink-0 border-b-2 py-1 transition-colors ${
                     active
                       ? 'border-blue-600 text-slate-900 dark:border-blue-400 dark:text-white'
                       : 'border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:text-slate-400 dark:hover:border-slate-700 dark:hover:text-slate-100'
                   }`}
                 >
-                  <span>{item.label}</span>
-                  {item.ownerRemove && (
-                    <span className="rounded border border-amber-300 bg-amber-50 px-1 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-amber-800 dark:border-amber-700/70 dark:bg-amber-950/60 dark:text-amber-300">
-                      Owner · Remove
-                    </span>
-                  )}
+                  {item.label}
                 </button>
               );
             })}
           </nav>
 
-          {/* Zone 3: 1 primary action */}
+          {/* Zone 3: Single safe public primary CTA */}
           <div className="shrink-0">
             <button
               type="button"
-              onClick={handleTestMcpHost}
-              className="whitespace-nowrap shrink-0 rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+              onClick={() => handleNavigate('connect')}
+              className={`whitespace-nowrap shrink-0 rounded-lg px-4 py-2 text-xs font-medium transition-colors ${
+                !showAuthModal && activeTab === 'connect'
+                  ? 'bg-blue-700 text-white'
+                  : 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500'
+              }`}
             >
-              Test MCP
+              Connect your AI
             </button>
           </div>
         </div>
 
-        {/* Mobile / tablet sub-navigation */}
+        {/* Mobile sub-navigation (strictly role-filtered per R4) */}
         <nav
           aria-label="Mobile sections"
-          className="flex items-center gap-4 overflow-x-auto border-t border-slate-200/70 px-4 py-2 text-xs font-medium dark:border-slate-800 lg:hidden"
+          className="flex items-center gap-5 overflow-x-auto border-t border-slate-200/70 px-4 py-2 text-xs font-medium dark:border-slate-800 md:hidden"
         >
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const active = !showAuthModal && currentNavId === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => handleNavigate(item.id)}
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border-b-2 py-1 transition-colors ${
+                className={`whitespace-nowrap shrink-0 border-b-2 py-1 transition-colors ${
                   active
                     ? 'border-blue-600 text-slate-900 dark:border-blue-400 dark:text-white'
                     : 'border-transparent text-slate-600 dark:text-slate-400'
                 }`}
               >
-                <span>{item.label}</span>
-                {item.ownerRemove && (
-                  <span className="rounded border border-amber-300 bg-amber-50 px-1 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-amber-800 dark:border-amber-700/70 dark:bg-amber-950/60 dark:text-amber-300">
-                    Owner · Remove
-                  </span>
-                )}
+                {item.label}
               </button>
             );
           })}
@@ -367,22 +420,29 @@ export default function App() {
             <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
               <Crown className="h-3.5 w-3.5" />
               <span>
-                {signedInEmail ? `${signedInEmail} · ` : ''}Owner Premium ({authStatus.limits?.ownerPerMin ?? 120}/min)
+                {signedInEmail ? `${signedInEmail} · ` : ''}Owner Unlimited
               </span>
             </span>
           ) : effectiveTier === 'user' ? (
             <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-blue-700 dark:text-sky-400">
-              <UserCheck className="h-3.5 w-3.5" />
+              {starVerified ? (
+                <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
+              ) : (
+                <UserCheck className="h-3.5 w-3.5" />
+              )}
               <span>
-                {signedInEmail ? `${signedInEmail} · ` : ''}Standard ({authStatus.limits?.userPerMin ?? 25}/min)
+                {signedInEmail ? `${signedInEmail} · ` : ''}
+                {starVerified
+                  ? `Star Bonus (${authStatus.limits?.userStarredPerMin ?? 60}/min)`
+                  : `Standard (${authStatus.limits?.userPerMin ?? 2}/min · ${authStatus.limits?.userPerDay ?? 30}/day)`}
                 {userUsage ? ` · ${userUsage.dailyCount} today` : ''}
               </span>
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              <ShieldCheck className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
               <span>
-                Guest preview ({authStatus.limits?.anonymousPerMin ?? 8}/min) · Sign in with Google for higher limits
+                Bearer token required · Sign in ({authStatus.limits?.userPerMin ?? 2}/min · {authStatus.limits?.userPerDay ?? 30}/day) or star repo ({authStatus.limits?.userStarredPerMin ?? 60}/min)
               </span>
             </span>
           )}
@@ -390,14 +450,24 @@ export default function App() {
 
         <div className="flex flex-wrap items-center gap-2">
           {isSignedIn ? (
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Sign Out</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setShowAuthModal((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
+                <span>Tier &amp; Quota</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Sign Out</span>
+              </button>
+            </>
           ) : (
             <>
               <button
@@ -413,10 +483,10 @@ export default function App() {
                 type="button"
                 onClick={() => setShowAuthModal((prev) => !prev)}
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-                title="Passcode & Tier Details"
+                title="Compare Anonymous vs Verified tiers"
               >
                 <Lock className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-                <span className="hidden sm:inline">Access</span>
+                <span>Tier &amp; Quota</span>
               </button>
             </>
           )}
@@ -464,12 +534,18 @@ export default function App() {
         {showAuthModal || requiresOwnerAuth || requiresHostLockAuth ? (
           <AuthGatePanel
             authStatus={authStatus}
+            authToken={effectiveAuthToken}
+            canManageToken={canManageToken}
             onAuthSuccess={handlePasscodeAuthSuccess}
             onGoogleSignIn={handleGoogleSignIn}
             googleLoading={googleLoading}
             googleError={googleError}
             signedInEmail={signedInEmail}
             currentTier={effectiveTier}
+            starVerified={starVerified}
+            verifiedGithubHandle={verifiedGithubHandle ?? authStatus.githubUsername ?? null}
+            onVerifyStar={handleVerifyGithubStar}
+            liveQuota={liveQuota}
             requireOwnerOnly={requiresOwnerAuth}
           />
         ) : (
@@ -478,12 +554,19 @@ export default function App() {
               <LandingPage
                 onNavigate={handleNavigate}
                 authToken={effectiveAuthToken}
+                canManageToken={canManageToken}
+                starBonusToken={starBonusToken}
                 accessTier={effectiveTier}
+                starVerified={starVerified}
+                verifiedGithubHandle={verifiedGithubHandle ?? authStatus.githubUsername ?? null}
+                onVerifyStar={handleVerifyGithubStar}
                 userUsage={userUsage}
-                lockedForAnonymous={authStatus.protected && !isSignedIn}
+                guestQuota={authStatus.standardQuota ?? authStatus.guestQuota}
+                liveQuota={liveQuota}
+                lockedForAnonymous={!isSignedIn}
                 onRequestSignIn={() => setShowAuthModal(true)}
-                onGoogleSignIn={handleGoogleSignIn}
                 onSearchRecorded={handleSearchRecorded}
+                onQuotaUpdate={setLiveQuota}
               />
             )}
             {activeTab === 'swagger' && (
@@ -495,112 +578,96 @@ export default function App() {
             {activeTab === 'router' && (
               <SearchPlayground
                 authToken={effectiveAuthToken}
+                starBonusToken={starBonusToken}
                 accessTier={effectiveTier}
                 onSearchRecorded={handleSearchRecorded}
+                onQuotaUpdate={setLiveQuota}
               />
             )}
-            {(activeTab === 'setup' || activeTab === 'mcp') && (
+            {activeTab === 'connect' && (
+              <ConnectAiGuide
+                authToken={effectiveAuthToken}
+                canManageToken={canManageToken}
+                accessTier={effectiveTier}
+                starVerified={starVerified}
+                onRequestGoogleSignIn={() => void handleGoogleSignIn()}
+              />
+            )}
+            {(activeTab === 'setup' || activeTab === 'mcp') && effectiveTier === 'owner' && (
               <div className="space-y-6">
-                <OwnerTabBanner
-                  tabName="Setup & Health"
-                  reason="Exposes server uptime, blocked bot telemetry, recent search query logs, cache keys, and host admin controls. Delete these components and scrub git history before publishing."
-                  filesToRemove={[
-                    'src/components/SetupHealthExport.tsx',
-                    'src/components/McpInspector.tsx',
-                    'src/components/SearchMetricsPanel.tsx',
-                    'src/components/SourcesAndCache.tsx',
-                    'src/components/PrePublishRemovalPanel.tsx',
-                    'src/components/OwnerTabBanner.tsx',
-                  ]}
-                  isHostLocked={authStatus.protected}
-                  onEnableLock={() => setShowAuthModal(true)}
-                />
-
                 <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border p-1 theme-surface-muted">
                   <button
                     type="button"
                     onClick={() => setSetupSubTab('health')}
-                    className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                    className={`whitespace-nowrap shrink-0 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
                       setupSubTab === 'health'
                         ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
                         : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                     }`}
                   >
-                    <span>Health, Setup &amp; Config Export</span>
-                    <span className="rounded border border-amber-300 bg-amber-50 px-1 py-0.5 font-mono text-[9px] font-semibold uppercase text-amber-800 dark:border-amber-700/70 dark:bg-amber-950/60 dark:text-amber-300">
-                      Owner · Remove
-                    </span>
+                    Health &amp; Logs
                   </button>
                   <button
                     type="button"
-                    onClick={() => setSetupSubTab('mcp')}
-                    className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                    onClick={() => {
+                      setSetupSubTab('mcp');
+                      setMcpTriggerToken((prev) => prev + 1);
+                    }}
+                    className={`whitespace-nowrap shrink-0 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
                       setupSubTab === 'mcp'
                         ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
                         : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                     }`}
                   >
-                    <span>MCP Protocol Inspector</span>
-                    <span className="rounded border border-amber-300 bg-amber-50 px-1 py-0.5 font-mono text-[9px] font-semibold uppercase text-amber-800 dark:border-amber-700/70 dark:bg-amber-950/60 dark:text-amber-300">
-                      Owner · Remove
-                    </span>
+                    MCP Test
                   </button>
                   <button
                     type="button"
                     onClick={() => setSetupSubTab('sources')}
-                    className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                    className={`whitespace-nowrap shrink-0 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
                       setupSubTab === 'sources'
                         ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
                         : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                     }`}
                   >
-                    <span>Search Metrics &amp; Cache</span>
-                    <span className="rounded border border-amber-300 bg-amber-50 px-1 py-0.5 font-mono text-[9px] font-semibold uppercase text-amber-800 dark:border-amber-700/70 dark:bg-amber-950/60 dark:text-amber-300">
-                      Owner · Remove
-                    </span>
+                    Metrics &amp; Cache
                   </button>
                   <button
                     type="button"
-                    onClick={() => setSetupSubTab('cleanup')}
-                    className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
-                      setupSubTab === 'cleanup'
+                    onClick={() => setSetupSubTab('audit')}
+                    className={`whitespace-nowrap shrink-0 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                      setupSubTab === 'audit'
                         ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
                         : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                     }`}
                   >
-                    <span>Pre-Publish Git Cleanup</span>
-                    <span className="rounded border border-amber-300 bg-amber-50 px-1 py-0.5 font-mono text-[9px] font-semibold uppercase text-amber-800 dark:border-amber-700/70 dark:bg-amber-950/60 dark:text-amber-300">
-                      Owner · Remove
-                    </span>
+                    Visibility Audit
                   </button>
                 </div>
+
                 {setupSubTab === 'health' && (
                   <SetupHealthExport
                     authToken={effectiveAuthToken}
                     authStatus={authStatus}
                     onOpenLockSetup={() => setShowAuthModal(true)}
-                    onAuthUpdated={(nextStatus) => setAuthStatus(nextStatus)}
                   />
                 )}
                 {setupSubTab === 'mcp' && (
-                  <McpInspector autoTriggerToken={mcpTriggerToken} authToken={effectiveAuthToken} />
+                  <McpInspector
+                    autoTriggerToken={mcpTriggerToken}
+                    authToken={effectiveAuthToken}
+                  />
                 )}
                 {setupSubTab === 'sources' && (
                   <div className="space-y-6">
-                    <SearchMetricsPanel />
+                    <SearchMetricsPanel authToken={effectiveAuthToken} />
                     <SourcesAndCache authToken={effectiveAuthToken} />
                   </div>
                 )}
-                {setupSubTab === 'cleanup' && <PrePublishRemovalPanel />}
+                {setupSubTab === 'audit' && <PrePublishRemovalPanel />}
               </div>
             )}
-            {activeTab === 'connect' && <ConnectAiGuide authToken={effectiveAuthToken} />}
-            {activeTab === 'deck' && (
-              <ArchitectureDeck
-                isHostLocked={authStatus.protected}
-                onEnableLock={() => setShowAuthModal(true)}
-              />
-            )}
+            {activeTab === 'deck' && effectiveTier === 'owner' && <ArchitectureDeck />}
           </>
         )}
       </main>

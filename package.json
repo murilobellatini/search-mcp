@@ -2,9 +2,9 @@
   "name": "search-mcp",
   "description": "Free web & knowledge search for any AI—zero API keys, zero HTML scraping. Routes 6 official public APIs into one MCP & REST search router.",
   "private": false,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "MIT",
-  "author": "Murilo Bellatini",
+  "author": "Murilo Bellatini (https://muriloapps.dpdns.org/me/)",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -14,6 +14,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "test": "bun test",
     "prepare": "git config --get core.hooksPath || git config core.hooksPath .githooks || true"
   },
   "dependencies": {

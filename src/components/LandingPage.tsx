@@ -1,15 +1,20 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowRight, ExternalLink, Search } from 'lucide-react';
+import { ArrowRight, ExternalLink, Search, Star } from 'lucide-react';
 import type {
   SearchApiResponse,
-  SearchMetricsSnapshot,
   SearchRouteType,
 } from '../shared/types.ts';
-import type { AccessTier } from './AuthGatePanel.tsx';
+import {
+  formatUtcTime,
+  type AccessTier,
+  type GuestQuotaInfo,
+  type LiveQuotaState,
+} from './AuthGatePanel.tsx';
+import { CreatorCard } from './CreatorCard.tsx';
+import { PersonalTokenSection } from './PersonalTokenSection.tsx';
 import type { UserUsageProfile } from '../lib/usageTracker.ts';
 import {
   McpHubVisual,
-  McpServerIcon,
   type KnowledgeGroupType,
 } from './McpHubVisual.tsx';
 
@@ -26,24 +31,31 @@ export interface RecordedSearchEvent {
 interface LandingPageProps {
   onNavigate: (tab: NavigationTarget) => void;
   authToken?: string | null;
+  canManageToken?: boolean;
+  starBonusToken?: string | null;
   accessTier?: AccessTier;
+  starVerified?: boolean;
+  verifiedGithubHandle?: string | null;
+  onVerifyStar?: (githubUsername: string) => Promise<void>;
   userUsage?: UserUsageProfile | null;
+  guestQuota?: GuestQuotaInfo | null;
+  liveQuota?: LiveQuotaState | null;
   lockedForAnonymous?: boolean;
   onRequestSignIn?: () => void;
-  onGoogleSignIn?: () => Promise<void>;
   onSearchRecorded?: (event: RecordedSearchEvent) => void;
+  onQuotaUpdate?: (quota: LiveQuotaState) => void;
 }
 
 const MINI_ROUTE_TYPES: SearchRouteType[] = ['auto', 'wiki', 'data', 'news', 'web'];
 
-const CURIOSITY_PROMPTS: Array<{
+const QUICK_PROMPTS: Array<{
   label: string;
   query: string;
   type: SearchRouteType;
 }> = [
   { label: 'Alan Turing', query: 'Alan Turing', type: 'auto' },
-  { label: 'Population of Japan', query: 'population of Japan', type: 'auto' },
-  { label: 'Latest AI news', query: 'latest AI news', type: 'auto' },
+  { label: 'Japan population', query: 'population of Japan', type: 'auto' },
+  { label: 'AI news', query: 'latest AI news', type: 'auto' },
 ];
 
 function isSafeHttpUrl(raw: string): boolean {
@@ -58,12 +70,19 @@ function isSafeHttpUrl(raw: string): boolean {
 export function LandingPage({
   onNavigate,
   authToken,
+  canManageToken = false,
+  starBonusToken,
   accessTier = 'anonymous',
+  starVerified = false,
+  verifiedGithubHandle = null,
+  onVerifyStar,
   userUsage = null,
+  guestQuota = null,
+  liveQuota = null,
   lockedForAnonymous = false,
   onRequestSignIn,
-  onGoogleSignIn,
   onSearchRecorded,
+  onQuotaUpdate,
 }: LandingPageProps) {
   const [query, setQuery] = useState('');
   const [routeType, setRouteType] = useState<SearchRouteType>('auto');
@@ -71,46 +90,36 @@ export function LandingPage({
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchData, setSearchData] = useState<SearchApiResponse | null>(null);
 
+  const [showStarBoost, setShowStarBoost] = useState(false);
+  const [githubHandle, setGithubHandle] = useState(verifiedGithubHandle || '');
+  const [verifyingStar, setVerifyingStar] = useState(false);
+  const [starError, setStarError] = useState<string | null>(null);
+
   const [configuredCount, setConfiguredCount] = useState(5);
   const [healthy, setHealthy] = useState(true);
-  const [metrics, setMetrics] = useState<SearchMetricsSnapshot | null>(null);
 
-  async function refreshOverviewTelemetry() {
-    try {
-      const [healthRes, metricsRes] = await Promise.all([
-        fetch('/api/health-report'),
-        fetch('/api/metrics'),
-      ]);
-
-      if (healthRes.ok) {
-        const h = (await healthRes.json()) as {
-          status?: string;
-          configuredAdapters?: number;
-        };
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = await fetch('/api/health-report');
+        if (!res.ok) {
+          setHealthy(false);
+          return;
+        }
+        const h = (await res.json()) as { status?: string; configuredAdapters?: number };
         setHealthy(h.status === 'healthy');
         if (typeof h.configuredAdapters === 'number') {
           setConfiguredCount(h.configuredAdapters);
         }
-      } else {
+      } catch {
         setHealthy(false);
       }
-
-      if (metricsRes.ok) {
-        const m = (await metricsRes.json()) as SearchMetricsSnapshot;
-        setMetrics(m);
-      }
-    } catch {
-      setHealthy(false);
-    }
-  }
-
-  useEffect(() => {
-    void refreshOverviewTelemetry();
+    })();
   }, []);
 
   async function executeQuickSearch(q: string, t: SearchRouteType) {
     if (lockedForAnonymous) {
-      if (onRequestSignIn) onRequestSignIn();
+      onRequestSignIn?.();
       return;
     }
     const trimmed = q.trim();
@@ -119,13 +128,34 @@ export function LandingPage({
     setSearchError(null);
     try {
       const params = new URLSearchParams({ q: trimmed, type: t });
-      const res = await fetch(`/api/search?${params.toString()}`, {
-        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
-      });
+      const headers: Record<string, string> = {};
+      if (authToken) headers.Authorization = `Bearer ${authToken}`;
+      if (starBonusToken) headers['X-Star-Bonus'] = starBonusToken;
+
+      const res = await fetch(`/api/search?${params.toString()}`, { headers });
+      const rlLimit = Number(res.headers.get('X-RateLimit-Limit'));
+      const rlRemaining = Number(res.headers.get('X-RateLimit-Remaining'));
+      const dailyLimitRaw = res.headers.get('X-RateLimit-Daily-Limit');
+      const dailyRemainingRaw = res.headers.get('X-RateLimit-Daily-Remaining');
+      const dailyResetAt = res.headers.get('X-RateLimit-Daily-Reset') || undefined;
+      const minuteResetAt = res.headers.get('X-RateLimit-Minute-Reset') || undefined;
+
+      if (Number.isFinite(rlLimit) && Number.isFinite(rlRemaining) && rlLimit > 0) {
+        onQuotaUpdate?.({
+          limit: rlLimit,
+          remaining: rlRemaining,
+          minuteResetAt,
+          dailyLimit: dailyLimitRaw ? Number(dailyLimitRaw) : undefined,
+          dailyRemaining: dailyRemainingRaw ? Number(dailyRemainingRaw) : undefined,
+          dailyResetAt,
+        });
+      }
+
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error || `HTTP ${res.status}`);
       const payload = json as SearchApiResponse;
       setSearchData(payload);
+
       const resolvedForLog: SearchRouteType =
         payload.meta.resolvedType === 'wiki' ||
         payload.meta.resolvedType === 'data' ||
@@ -140,7 +170,6 @@ export function LandingPage({
         latencyMs: payload.meta.totalLatencyMs,
         cacheHit: payload.meta.cacheHit,
       });
-      void refreshOverviewTelemetry();
     } catch (err) {
       setSearchError(err instanceof Error ? err.message : 'Search failed');
     } finally {
@@ -170,22 +199,22 @@ export function LandingPage({
         ? routeType
         : null;
 
-  return (
-    <div className="space-y-8 sm:space-y-10">
-      {/* 1. Simple Hero + Visual Hub */}
-      <section className="grid grid-cols-1 items-stretch gap-6 border-b border-slate-200 pb-8 dark:border-slate-800 sm:gap-8 sm:pb-10 lg:grid-cols-12">
-        <div className="flex flex-col justify-center space-y-5 lg:col-span-5">
-          <div className="flex items-center gap-3">
-            <McpServerIcon className="h-9 w-9 shrink-0" />
-            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
-              Search MCP · Open-source &amp; key-free
-            </span>
-          </div>
+  const stdMinLim = liveQuota?.limit ?? guestQuota?.minuteLimit ?? 2;
+  const stdMinRem = liveQuota?.remaining ?? guestQuota?.minuteRemaining ?? 2;
+  const stdMinReset = liveQuota?.minuteResetAt ?? guestQuota?.minuteResetAt ?? null;
+  const stdDayLim = liveQuota?.dailyLimit ?? guestQuota?.dailyLimit ?? 30;
+  const stdDayRem = liveQuota?.dailyRemaining ?? guestQuota?.dailyRemaining ?? 30;
+  const stdDayReset = liveQuota?.dailyResetAt ?? guestQuota?.dailyResetAt ?? null;
 
+  return (
+    <div className="space-y-6 sm:space-y-8">
+      {/* 1. Hero + Live Diagram */}
+      <section className="grid grid-cols-1 items-stretch gap-6 border-b border-slate-200 pb-6 dark:border-slate-800 sm:gap-8 sm:pb-8 lg:grid-cols-12">
+        <div className="flex flex-col justify-center space-y-4 lg:col-span-5">
           <h1
             className="font-semibold tracking-tight text-slate-900 dark:text-white"
             style={{
-              fontSize: 'clamp(2.1rem, 4vw, 3.2rem)',
+              fontSize: 'clamp(2.25rem, 4vw, 3.25rem)',
               lineHeight: 1.08,
               textWrap: 'balance',
             }}
@@ -193,17 +222,21 @@ export function LandingPage({
             Free web search for every AI.
           </h1>
 
-          <p className="max-w-lg text-sm leading-relaxed text-slate-600 dark:text-slate-300 sm:text-base">
-            Skip $4–$15 commercial search APIs. Give any AI one endpoint for 6 official public knowledge sources—at $0, with zero API keys or scraping.
+          <p className="max-w-md text-sm leading-relaxed text-slate-600 dark:text-slate-300 sm:text-base">
+            One key-free endpoint for 6 public knowledge APIs—$0 per search, Human-in-the-Loop by default.
           </p>
 
-          <div className="flex flex-wrap items-center gap-4 pt-1 sm:gap-5">
+          <p className="border-l-2 border-blue-600 pl-3 text-xs font-medium text-slate-700 dark:border-sky-400 dark:text-slate-200">
+            Free forever and open source. My contribution to the community. Murilo Bellatini
+          </p>
+
+          <div className="flex flex-wrap items-center gap-5 pt-1">
             <button
               type="button"
               onClick={() => onNavigate('connect')}
               className="inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap shrink-0 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700"
             >
-              <span>Connect to Your AI</span>
+              <span>Connect your AI</span>
               <ArrowRight className="h-4 w-4" />
             </button>
 
@@ -214,19 +247,7 @@ export function LandingPage({
             >
               Open Swagger
             </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigate('router')}
-              className="min-h-[44px] whitespace-nowrap text-sm font-medium text-slate-700 underline decoration-slate-300 underline-offset-4 hover:text-slate-900 hover:decoration-slate-900 dark:text-slate-300 dark:decoration-slate-600 dark:hover:text-white dark:hover:decoration-white"
-            >
-              Playground
-            </button>
           </div>
-
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Wikipedia · Wikidata · Tagesschau · GDELT · Hacker News · SearXNG
-          </p>
         </div>
 
         <div className="lg:col-span-7">
@@ -239,16 +260,15 @@ export function LandingPage({
         </div>
       </section>
 
-      {/* 2. Immediate Curiosity Try-It Box */}
-      <section className="rounded-xl border p-4 space-y-4 theme-surface sm:p-5">
+      {/* 2. Instant Search Box */}
+      <section className="rounded-xl border p-4 space-y-3.5 theme-surface sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-semibold text-slate-900 dark:text-white">
-              Try a query right now
+              Try it live
             </span>
-            <span className="text-xs text-slate-400">·</span>
             <div className="flex flex-wrap items-center gap-1.5">
-              {CURIOSITY_PROMPTS.map((sample) => (
+              {QUICK_PROMPTS.map((sample) => (
                 <button
                   key={sample.label}
                   type="button"
@@ -268,31 +288,101 @@ export function LandingPage({
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
             {accessTier === 'anonymous' ? (
               <>
-                <span>Guest limit: 8/min</span>
-                {onGoogleSignIn && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <button
-                      type="button"
-                      onClick={() => void onGoogleSignIn()}
-                      className="font-medium text-blue-700 underline decoration-blue-300 underline-offset-2 hover:text-blue-800 dark:text-sky-400 dark:decoration-sky-700"
-                    >
-                      Sign in with Google for 25/min
-                    </button>
-                  </>
+                <span className="font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                  Bearer token required · No unlogged access
+                </span>
+                {onRequestSignIn && (
+                  <button
+                    type="button"
+                    onClick={onRequestSignIn}
+                    className="font-medium text-blue-700 underline decoration-blue-300 underline-offset-2 hover:text-blue-800 dark:text-sky-400 dark:decoration-sky-700"
+                  >
+                    Sign in (2/min · 30/day)
+                  </button>
                 )}
               </>
             ) : accessTier === 'owner' ? (
               <span className="font-medium text-emerald-700 dark:text-emerald-400">
-                Owner tier · 120/min{userUsage ? ` · ${userUsage.dailyCount} today` : ''}
+                Owner · Unlimited{userUsage ? ` · ${userUsage.dailyCount} today` : ''}
+              </span>
+            ) : starVerified ? (
+              <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-400">
+                <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
+                <span>
+                  Star Bonus · 60/min{userUsage ? ` · ${userUsage.dailyCount} today` : ''}
+                </span>
               </span>
             ) : (
-              <span className="font-medium text-blue-700 dark:text-sky-400">
-                Signed in · 25/min{userUsage ? ` · ${userUsage.dailyCount} today` : ''}
-              </span>
+              <>
+                <span className="font-mono tabular-nums text-[11px] font-medium text-blue-700 dark:text-sky-400">
+                  {stdMinRem}/{stdMinLim} min left (resets {formatUtcTime(stdMinReset)}) ·{' '}
+                  {stdDayRem}/{stdDayLim} today (resets {formatUtcTime(stdDayReset)})
+                </span>
+                {onVerifyStar && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowStarBoost((prev) => !prev)}
+                      className="inline-flex items-center gap-1 font-medium text-amber-700 underline decoration-amber-300 underline-offset-2 hover:text-amber-800 dark:text-amber-400 dark:decoration-amber-700"
+                    >
+                      <Star className="h-3 w-3" />
+                      <span>Star repo for 60/min</span>
+                    </button>
+                  </>
+                )}
+              </>
             )}
           </div>
         </div>
+
+        {accessTier === 'user' && !starVerified && showStarBoost && onVerifyStar && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!githubHandle.trim()) return;
+              setStarError(null);
+              setVerifyingStar(true);
+              try {
+                await onVerifyStar(githubHandle.trim());
+                setShowStarBoost(false);
+              } catch (err) {
+                setStarError(err instanceof Error ? err.message : 'Unable to verify star');
+              } finally {
+                setVerifyingStar(false);
+              }
+            }}
+            className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs dark:border-amber-900/60 dark:bg-amber-950/30 sm:flex-row sm:items-center"
+          >
+            <a
+              href="https://github.com/murilobellatini/search-mcp"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-blue-700 hover:underline dark:text-sky-400"
+            >
+              <span>1. Star murilobellatini/search-mcp</span>
+              <ExternalLink className="h-3 w-3" />
+            </a>
+            <input
+              type="text"
+              value={githubHandle}
+              onChange={(e) => setGithubHandle(e.target.value)}
+              placeholder="2. GitHub username"
+              aria-label="GitHub username"
+              className="h-8 flex-1 rounded border border-slate-300 bg-white px-2.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            />
+            <button
+              type="submit"
+              disabled={verifyingStar || !githubHandle.trim()}
+              className="h-8 whitespace-nowrap rounded bg-slate-900 px-3 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
+            >
+              {verifyingStar ? 'Checking...' : 'Verify Star'}
+            </button>
+            {starError && (
+              <span className="text-red-700 dark:text-red-300 sm:ml-2">{starError}</span>
+            )}
+          </form>
+        )}
 
         <form onSubmit={handleFormSubmit} className="flex flex-col gap-2.5 md:flex-row md:items-center">
           <div className="relative flex-1">
@@ -304,8 +394,8 @@ export function LandingPage({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              aria-label="Small router query"
-              placeholder="Type any topic, number, or news keyword..."
+              aria-label="Search query"
+              placeholder="Ask about a person, number, or news topic..."
               className="h-11 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-sky-400 sm:h-10"
             />
           </div>
@@ -333,14 +423,23 @@ export function LandingPage({
               disabled={loading || !query.trim()}
               className="h-11 whitespace-nowrap shrink-0 rounded-lg bg-slate-900 px-4 text-xs font-medium text-white transition-colors hover:bg-slate-800 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500 sm:h-10"
             >
-              {loading ? 'Routing...' : 'Search'}
+              {loading ? 'Searching...' : 'Search'}
             </button>
           </div>
         </form>
 
         {searchError && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900/60 dark:bg-red-950/60 dark:text-red-300">
-            {searchError}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900/60 dark:bg-red-950/60 dark:text-red-300">
+            <span>{searchError}</span>
+            {accessTier === 'anonymous' && onRequestSignIn && (
+              <button
+                type="button"
+                onClick={onRequestSignIn}
+                className="font-semibold underline underline-offset-2"
+              >
+                Sign in free
+              </button>
+            )}
           </div>
         )}
 
@@ -351,7 +450,7 @@ export function LandingPage({
               <span aria-hidden="true">·</span>
               <span className="tabular-nums">{searchData.meta.totalLatencyMs} ms</span>
               <span aria-hidden="true">·</span>
-              <span>{searchData.meta.cacheHit ? 'cache hit' : 'live fetch'}</span>
+              <span>{searchData.meta.cacheHit ? 'cached' : 'live'}</span>
             </div>
 
             {searchData.results.length === 0 ? (
@@ -388,7 +487,7 @@ export function LandingPage({
                         {item.title}
                       </div>
                     )}
-                    <p className="mt-0.5 line-clamp-2 text-xs text-slate-600 dark:text-slate-300 sm:line-clamp-1">
+                    <p className="mt-0.5 line-clamp-1 text-xs text-slate-600 dark:text-slate-300">
                       {item.snippet}
                     </p>
                   </li>
@@ -397,108 +496,101 @@ export function LandingPage({
             )}
           </div>
         )}
+        {accessTier !== 'anonymous' && canManageToken && (
+          <PersonalTokenSection
+            authToken={authToken}
+            canManageToken={canManageToken}
+            accessTier={accessTier}
+            starVerified={starVerified}
+            compact
+            onRequestSignIn={onRequestSignIn}
+          />
+        )}
       </section>
 
-      {/* 3. Calm 3-Number Trust Strip */}
+      {/* 3. Concise 3-Fact Proof & Safeguard Strip */}
       <section className="grid grid-cols-1 divide-y rounded-xl border theme-surface divide-slate-200 dark:divide-slate-800 md:grid-cols-3 md:divide-x md:divide-y-0">
         <div className="p-4 sm:p-5">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Cost per 1,000 searches
-          </div>
-          <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-slate-900 dark:text-white">
+          <div className="font-mono text-base font-semibold tabular-nums text-slate-900 dark:text-white">
             $0 · Zero API keys
           </div>
           <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Typical commercial search APIs cost $4–$15 / 1k
+            Replaces $4–$15/1k commercial search APIs
           </div>
         </div>
 
         <div className="p-4 sm:p-5">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Official Public Sources
-          </div>
-          <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-slate-900 dark:text-white">
+          <div className="font-mono text-base font-semibold tabular-nums text-slate-900 dark:text-white">
             {configuredCount} active · 4 routes
           </div>
           <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Structured JSON only—no brittle HTML scraping
+            Wikipedia, Wikidata, News &amp; SearXNG JSON
           </div>
         </div>
 
         <div className="p-4 sm:p-5">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Live Router Activity
+          <div className="font-mono text-base font-semibold text-slate-900 dark:text-white">
+            Human-in-the-Loop
           </div>
-          <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-slate-900 dark:text-white">
-            {metrics ? metrics.totalSearches : 0} routed · {metrics ? `${metrics.hitRate}%` : '0%'} cache
-          </div>
-          <div className="mt-0.5 font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
-            {metrics && metrics.totalSearches > 0
-              ? `${metrics.avgLatencyMs} ms avg response`
-              : 'Ready on /search and /mcp'}
+          <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Read-only tools · dryRun preview · secret shield
           </div>
         </div>
       </section>
 
-      {/* 4. 3 Clear Next Steps */}
+      {/* 4. 3 Simple Next Actions */}
       <section className="grid grid-cols-1 divide-y divide-slate-200 rounded-xl border theme-surface dark:divide-slate-800 md:grid-cols-3 md:divide-x md:divide-y-0">
         <button
           type="button"
-          onClick={() => onNavigate('swagger')}
-          className="flex flex-col justify-between p-5 text-left transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40 sm:p-6"
+          onClick={() => onNavigate('router')}
+          className="flex items-center justify-between gap-3 p-4 text-left transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40 sm:p-5"
         >
           <div>
             <div className="text-sm font-semibold text-slate-900 dark:text-white">
-              01. Swagger &amp; OpenAPI
+              Playground
             </div>
-            <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-              See the 5-field JSON contract and test endpoints right in your browser.
-            </p>
+            <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Inspect routes &amp; raw JSON
+            </div>
           </div>
-          <span className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-sky-400">
-            <span>Explore Swagger</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </span>
+          <ArrowRight className="h-4 w-4 shrink-0 text-blue-600 dark:text-sky-400" />
         </button>
 
         <button
           type="button"
-          onClick={() => onNavigate('router')}
-          className="flex flex-col justify-between p-5 text-left transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40 sm:p-6"
+          onClick={() => onNavigate('swagger')}
+          className="flex items-center justify-between gap-3 p-4 text-left transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40 sm:p-5"
         >
           <div>
             <div className="text-sm font-semibold text-slate-900 dark:text-white">
-              02. Router Playground
+              Open Swagger
             </div>
-            <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-              Compare auto-classification vs. parallel multi-source search side by side.
-            </p>
+            <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Interactive OpenAPI 3.1 spec
+            </div>
           </div>
-          <span className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-sky-400">
-            <span>Open Playground</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </span>
+          <ArrowRight className="h-4 w-4 shrink-0 text-blue-600 dark:text-sky-400" />
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate('connect')}
-          className="flex flex-col justify-between p-5 text-left transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40 sm:p-6"
+          className="flex items-center justify-between gap-3 p-4 text-left transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40 sm:p-5"
         >
           <div>
             <div className="text-sm font-semibold text-slate-900 dark:text-white">
-              03. Paste Into Your AI
+              Connect your AI
             </div>
-            <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-              One snippet for Claude Code, Replit, Cursor, Claude Desktop, or OpenCode.
-            </p>
+            <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Personal tokens &amp; Claude, Cursor, Replit snippets
+            </div>
           </div>
-          <span className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400">
-            <span>Get Copy-Paste Snippet</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </span>
+          <ArrowRight className="h-4 w-4 shrink-0 text-blue-600 dark:text-sky-400" />
         </button>
       </section>
+
+      {/* 5. R1 Creator Card */}
+      <CreatorCard />
     </div>
   );
 }

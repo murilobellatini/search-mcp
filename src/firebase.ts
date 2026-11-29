@@ -11,7 +11,10 @@ import firebaseConfig from '../firebase-applet-config.json';
 export const OWNER_EMAIL = 'murilobell@gmail.com';
 
 const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
-if (!apiKey) console.error('VITE_FIREBASE_API_KEY is not set: sign-in is off. See .env.example.');
+export const isFirebaseConfigured = Boolean(apiKey);
+if (!isFirebaseConfigured) {
+  console.info('VITE_FIREBASE_API_KEY is not set: Google Sign-In is disabled until configured.');
+}
 
 // A placeholder keeps the page loading when no key is set.
 const app = initializeApp({ ...firebaseConfig, apiKey: apiKey || 'missing-api-key' });
@@ -39,7 +42,9 @@ async function testConnection() {
   }
 }
 
-void testConnection();
+if (isFirebaseConfigured) {
+  void testConnection();
+}
 
 export enum OperationType {
   CREATE = 'create',

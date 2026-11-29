@@ -9,6 +9,7 @@ import {
   Search,
 } from 'lucide-react';
 import type { SearchApiResponse, SearchRouteType } from '../shared/types.ts';
+import type { LiveQuotaState } from './AuthGatePanel.tsx';
 
 const ROUTE_OPTIONS: Array<{ value: SearchRouteType; label: string }> = [
   { value: 'auto', label: 'Auto' },
@@ -36,10 +37,13 @@ function isSafeHttpUrl(raw: string): boolean {
 
 export function SearchPlayground({
   authToken = null,
+  starBonusToken = null,
   accessTier = 'anonymous',
   onSearchRecorded,
+  onQuotaUpdate,
 }: {
   authToken?: string | null;
+  starBonusToken?: string | null;
   accessTier?: 'anonymous' | 'user' | 'owner';
   onSearchRecorded?: (event: {
     query: string;
@@ -48,17 +52,21 @@ export function SearchPlayground({
     latencyMs: number;
     cacheHit: boolean;
   }) => void;
+  onQuotaUpdate?: (quota: LiveQuotaState) => void;
 }) {
   const [query, setQuery] = useState('Alan Turing');
   const [routeType, setRouteType] = useState<SearchRouteType>('auto');
   const [parallel, setParallel] = useState(false);
   const [bypassCache, setBypassCache] = useState(false);
   const [viewMode, setViewMode] = useState<'formatted' | 'json'>('formatted');
+  const [manualBearer, setManualBearer] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<SearchApiResponse | null>(null);
   const [copiedCurl, setCopiedCurl] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
+
+  const effectiveBearer = manualBearer.trim() || authToken || '';
 
   async function executeSearch(
     q: string,
@@ -79,9 +87,28 @@ export function SearchPlayground({
       if (isParallel) params.set('parallel', 'true');
       if (noCache && accessTier === 'owner') params.set('nocache', 'true');
 
-      const res = await fetch(`/api/search?${params.toString()}`, {
-        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
-      });
+      const headers: Record<string, string> = {};
+      if (effectiveBearer) headers.Authorization = `Bearer ${effectiveBearer}`;
+      if (starBonusToken) headers['X-Star-Bonus'] = starBonusToken;
+
+      const res = await fetch(`/api/search?${params.toString()}`, { headers });
+      const rlLimit = Number(res.headers.get('X-RateLimit-Limit'));
+      const rlRemaining = Number(res.headers.get('X-RateLimit-Remaining'));
+      const dailyLimitRaw = res.headers.get('X-RateLimit-Daily-Limit');
+      const dailyRemainingRaw = res.headers.get('X-RateLimit-Daily-Remaining');
+      const dailyResetAt = res.headers.get('X-RateLimit-Daily-Reset') || undefined;
+      const minuteResetAt = res.headers.get('X-RateLimit-Minute-Reset') || undefined;
+
+      if (Number.isFinite(rlLimit) && Number.isFinite(rlRemaining) && rlLimit > 0) {
+        onQuotaUpdate?.({
+          limit: rlLimit,
+          remaining: rlRemaining,
+          minuteResetAt,
+          dailyLimit: dailyLimitRaw ? Number(dailyLimitRaw) : undefined,
+          dailyRemaining: dailyRemainingRaw ? Number(dailyRemainingRaw) : undefined,
+          dailyResetAt,
+        });
+      }
       const payload = await res.json();
       if (!res.ok) {
         throw new Error(payload?.error || `Search failed with HTTP ${res.status}`);
@@ -120,7 +147,9 @@ export function SearchPlayground({
     void executeSearch(preset.query, preset.type, parallel, bypassCache);
   }
 
-  const curlCommand = `curl -s "${window.location.origin}/search?q=${encodeURIComponent(
+  const curlCommand = `curl -s -H "Authorization: Bearer ${
+    manualBearer.trim() || '<YOUR_BEARER_TOKEN>'
+  }" "${window.location.origin}/search?q=${encodeURIComponent(
     query.trim() || 'Alan Turing'
   )}&type=${routeType}${parallel ? '&parallel=true' : ''}"`;
 
@@ -238,6 +267,17 @@ export function SearchPlayground({
                   Bypass TTL cache{accessTier !== 'owner' ? ' (Owner only)' : ''}
                 </span>
               </label>
+
+              {!authToken && (
+                <input
+                  type="text"
+                  value={manualBearer}
+                  onChange={(e) => setManualBearer(e.target.value)}
+                  placeholder="Paste smcp_... Bearer token"
+                  aria-label="Bearer token"
+                  className="h-8 w-56 rounded-md border border-slate-300 bg-white px-2.5 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+              )}
             </div>
 
             <div className="flex items-center gap-2">

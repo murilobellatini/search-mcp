@@ -246,7 +246,7 @@ export function McpHubVisual({
           </span>{' '}
           <span>{activeMeta.rule}</span>
         </div>
-        <span className="font-mono text-slate-400">Click any group to run a sample</span>
+        <span className="font-mono text-slate-400">Click any group to test</span>
       </div>
     </motion.div>
   );
